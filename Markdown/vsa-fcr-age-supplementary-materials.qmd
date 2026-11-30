@@ -1,0 +1,2854 @@
+---
+title: "Evidence for Vowel Space Area as an age-graded variable in New Zealand English: Supplementary Materials"
+author:   
+  - name: Elena Sheard
+    email: elena.sheard@canterbury.ac.nz
+    orcid: 0000-0003-1271-365X
+    affiliations:
+        - ref: nzilbb
+    corresponding: true
+  - name: Lynn Clark
+    email: lynn.clark@canterbury.ac.nz
+    orcid: 0000-0003-3282-6555
+    affiliations:
+        - ref: nzilbb
+        - ref: uc-ling
+  - name: Megan McAuliffe
+    email: megan.mcauliffe@canterbury.ac.nz
+    orcid: 0000-0003-3827-2215
+    affiliations:
+        - ref: nzilbb
+        - ref: uc-psych
+affiliations:
+  - id: nzilbb
+    name: New Zealand Institute of Language, Brain and Behaviour, University of Canterbury
+    city: Christchurch
+    country: New Zealand
+  - id: uc-ling
+    name: Department of Linguistics, University of Canterbury
+    city: Christchurch
+    country: New Zealand
+  - id: uc-psych
+    name: School of Psychology, Speech and Hearing, University of Canterbury
+    city: Christchurch
+    country: New Zealand
+date: today
+lightbox: auto
+bibliography: 
+  - References.bib
+  - grateful-refs.bib
+format: 
+  html:
+    embed-resources: true
+    self-contained: true
+    theme: flatly
+    toc: true
+    toc-expand: true
+    toc-location: right
+    toc-depth: 2
+    smooth-scroll: true
+    code-summary: "Click here to view code."
+    title-block-banner: '#95A044'
+    anchor-sections: true
+    number-sections: true
+    cap-location: margin
+    fig-responsive: true
+    lang: 'en-US'
+    execute:
+      warning: false
+    code-fold: true
+editor: 
+  markdown: 
+    wrap: 72
+---
+
+```{css, echo=FALSE}
+.title {
+  color: white;
+}
+
+p {
+  text-align: justify
+}
+```
+
+# Overview
+
+This is the current version of the supplementary materials for the
+manuscript "Evidence for Vowel Space Area as an age-graded variable in
+New Zealand English", which analyses the distribution of two vowel space
+area measures by age (category) and gender in New Zealand English (NZE).
+
+The materials have the following structure:
+
+- @sec-libraries-and-dataframes loads the R packages and data frames
+  used in the analysis. It also contains custom functions for
+  calculating Vowel Space Area and Formant Centralisation Ratio.
+
+- @sec-pre-analysis walks through the data processing, including:
+
+  - Removal of stop words, pre-liquid and pre-rhotic tokens, and
+    (likely) measurement errors
+
+  - Checking overlap of the extracted vowel spaces
+
+  - Bark transformation of F1/F2 values
+
+- @sec-calculating-vowel-space-area Calculates Vowel Space Area (VSA)
+  and Formant Centralisation Ratio (FCR) based on average F1 and F2
+  values for [thought]{.smallcaps}, [start]{.smallcaps}, and alternation
+  of [dress]{.smallcaps} and [fleece]{.smallcaps}
+
+  - The alternation of [dress]{.smallcaps} and [fleece]{.smallcaps} is
+    discussed further
+
+- @sec-initial-gams contains the reported analysis for fitting separate
+  GAMs to the calculated VSA and FCR measures
+
+  - Panel and apparent time participants are combined
+
+- @sec-reported-analysis-and-results contains the reported analysis of
+  the **apparent-time** results reported in the manuscript,
+  specifically:
+
+  - Fitting a separate GAM to the residuals extracted from the initial
+    VSA and FCR GAMs fit in @sec-initial-gams with a smooth for age by
+    gender as the predictor (see @lst-fcr-reported and @lst-vsa-reported
+    )
+
+  - The second GAMs are fit only to the residuals for the apparent-time
+    participants
+
+- @sec-panel-analysis contains the reported **real time** results,
+  specifically
+
+  - A descriptive analysis of individual speakers' change in residuals
+    from the GAMs fit in @sec-initial-gams
+
+- @sec-change-for-individual-vowels contains the apparent-time analysis
+  of the individual vowels used to calculate our two vowel space area
+  measures, focusing on the normalised vowel space (i.e., looking at
+  trajectories of sound change)
+
+- Finally, @sec-comparing-across-filters discusses our data filtering
+  decisions and presents the same analyses applied in
+  @sec-reported-analysis-and-results to the data filtered with more
+  stringent filtering.
+
+# Setting up {#sec-libraries-and-dataframes}
+
+## Load packages
+
+First we load the libraries used in this analysis. Comments indicate the
+general purpose for which each package is used.
+
+```{r load-libraries}
+# Localised file paths
+library(here) 
+
+# List packages at end
+library(grateful)
+
+# Formant normalisation/transformation
+library(phonR) # Bark transformation
+library(nzilbb.vowels) # Lobanov 2.0 normalisation
+
+# Data wrangling and visualiation
+library(tidyverse)
+library(cowplot) # Combining figures
+library(ggforce) # facet_wrap_paginate
+
+# HTML Tales
+library(kableExtra)
+library(sjPlot) # Model summaries
+library(gt)
+
+# Required packages
+library(sp)
+library(rgeos)
+
+# GAMM-specific libraries
+library(itsadug)
+library(gratia)
+library(mgcv)
+
+# Non-essential. Used in my `bam` to determine how many CPU cores to use.
+library(parallel)
+
+# Set ggplot theme
+theme_set(theme_classic())
+
+# set select function
+select <- dplyr::select
+```
+
+## Import dataframes
+
+Next we load the anonymised data files.
+
+```{r load-tidy-data}
+vowels_filt <- read_rds(here('Data', 'VSA_df_anon.rds'))
+
+# starting with 294159 tokens (stop words already removed)
+```
+
+The data is comprised of midpoint first and second formant readings from
+vowel tokens, with accompanying participant-level and utterance-level
+information. The formant measures were extracted via the
+`nzilbb.labbcat` in R, with a maximum frequency of 5500 Hz for female
+speakers and 5000 Hz for male speakers. The data is summarised in
+@tbl-data-description:
+
+```{r data-description}
+#| label: tbl-data-description
+#| tbl-cap: Summary of variables in loaded data
+
+# list column names
+column_descriptions_initial <- c(
+  "Anonymised speaker code",
+  "Corpus (panel, QB or Pilot)",
+  "Subcorpus (Distinguish QB1 and QB2 from panel data)",
+  "Speaker age category (QB original)",
+  "Speaker age category (QB recoded)",
+  "Speaker gender (binary)",
+  "Vowel Category (Wells)",
+  "Vowel category (DISC)",
+  "Stress code (primary, secondary, etc)",
+  "Previous segment (DISC)",
+  "Following segment (DISC)",
+  "Vowel midpoint (seconds)",
+  "First formant midpoint reading",
+  "Second formant midpoint reading",
+  "Midpoint intensity reading",
+  "Utterance articulation rate",
+  "Offset of vowel token (seconds)",
+  "Onset of vowel token (seconds)",
+  "Vowel duration",
+  "Clean word text"
+)
+
+# structure table
+prefilter_table <- tibble(
+  Name = names(vowels_filt),
+  Type = reframe(vowels_filt, across(everything(), class)) %>% as_vector(),
+  Description = column_descriptions_initial
+)
+
+prefilter_table <- prefilter_table %>% 
+  gt() %>% 
+  tab_header(
+    title = "Variables before preprocessing"
+  )
+
+prefilter_table
+```
+
+## Session information {#sec-additional-functions}
+
+Here are the full details of system and packages used to run this
+analysis:
+
+```{r session-info}
+sessionInfo()
+```
+
+## Custom functions
+
+@lst-mean-function contains two custom functions for calculating the
+average specified first and second formant measures. The first function
+calculates the average for each speaker and vowel, the second for each
+vowel (across speakers).
+
+```{r calculate-mean-function}
+#| lst-label: lst-mean-function
+#| lst-cap: Custom function to calculate average formants
+
+# calculate mean F1/F2 for each speaker AND monophthong
+calculate_mean <- function(in_data, F1_col, F2_col) {
+  out_data <- in_data %>%
+    group_by(Speaker_anon, Vowel) %>%
+    summarise(F1_mean = mean({
+      {
+        F1_col
+      }
+    },na.rm=T),
+    F2_mean = mean({
+      {
+        F2_col
+      }
+    },na.rm=T))
+}
+
+# calculate mean F1/F2 for each monophthong
+calculate_mean_vowel <- function(in_data, F1_col, F2_col) {
+  out_data <- in_data %>%
+    group_by(Vowel) %>%
+    summarise(F1_mean = mean({
+      {
+        F1_col
+      }
+    }),
+    F2_mean = mean({
+      {
+        F2_col
+      }
+    }))
+}
+```
+
+@lst-vsa-functions contains a custom function that calculates Vowel
+Space Area (VSA) and Formant Centralisation Ratio (FCR) based on the
+triangular vowel space, following the formulae in @RN959. The functions
+assume an input generated by the function in @lst-mean-function[^1]
+
+[^1]: We note that there is an error in the formula as described in
+    @RN959. The paper reports the formula as ([F2\[o:\]]{.underline} +
+    F2\[a\] + F1\[i\] + [F1\[a\])]{.underline}/(F2\[i\] +
+    [F1\[o:\]]{.underline}), but the analysis was based on measures
+    calculated using the formula ([F2\[o:\]]{.underline} + F2\[a\] +
+    F1\[i\] + [F1\[o:\]]{.underline})/(F2\[i\] + [F1\[a\]]{.underline})
+
+```{r fcr-vsa-triangle}
+#| lst-label: lst-vsa-functions
+#| lst-cap: Custom functions to calculate triangular VSA and FCR
+ 
+VSA_triangle <- function(in_means) {
+  out_vsa <-
+    0.5 * abs(
+      in_means[in_means$Vowel == "FLEECE", ]$F1_mean *
+        (in_means[in_means$Vowel == "START", ]$F2_mean -
+           in_means[in_means$Vowel == "THOUGHT", ]$F2_mean) +
+        in_means[in_means$Vowel == "THOUGHT", ]$F1_mean *
+        (in_means[in_means$Vowel == "FLEECE", ]$F2_mean -
+           in_means[in_means$Vowel == "START", ]$F2_mean) +
+        in_means[in_means$Vowel == "START", ]$F1_mean *
+        (in_means[in_means$Vowel == "THOUGHT", ]$F2_mean -
+           in_means[in_means$Vowel == "FLEECE", ]$F2_mean)
+    )
+}
+
+FCR <- function(in_means) {
+  thought_F1 <- in_means[in_means$Vowel == "THOUGHT", ]$F1_mean
+  thought_F2 <- in_means[in_means$Vowel == "THOUGHT", ]$F2_mean
+  start_F1 <- in_means[in_means$Vowel == "START", ]$F1_mean
+  start_F2 <- in_means[in_means$Vowel == "START", ]$F2_mean
+  fleece_F1 <- in_means[in_means$Vowel == "FLEECE", ]$F1_mean
+  fleece_F2 <- in_means[in_means$Vowel == "FLEECE", ]$F2_mean
+  
+  out_fcr <-
+    (thought_F2 + start_F2 + fleece_F1 + thought_F1) / (fleece_F2 + start_F1)
+}
+```
+
+@lst-vsa-functions-var similarly contains custom functions that
+calculates FCR and VSA. However, these functions use **either**
+[dress]{.smallcaps} or [fleece]{.smallcaps} as a corner vowel, depending
+on which mean F1 is lower (i.e., more peripheral). Functions in
+@lst-vsa-functions-var and @lst-vsa-functions are both included to
+demonstrate the correlation (and distinction) between the two sets of
+measures, and justify the use of variable
+[dress]{.smallcaps}/[fleece]{.smallcaps} in the reported
+analysis[.]{.smallcaps}
+
+```{r fcr-variable}
+#| lst-label: lst-vsa-functions-var
+#| lst-cap: Custom functions to calculate triangular VSA and FCR with variable FLEECE/DRESS
+ 
+FCR_expanded <- function(in_means) {
+  thought_F1 <- in_means[in_means$Vowel == "THOUGHT", ]$F1_mean
+  thought_F2 <- in_means[in_means$Vowel == "THOUGHT", ]$F2_mean
+  start_F1 <- in_means[in_means$Vowel == "START", ]$F1_mean
+  start_F2 <- in_means[in_means$Vowel == "START", ]$F2_mean
+  fleece_F1 <- in_means[in_means$Vowel == "FLEECE", ]$F1_mean
+  fleece_F2 <- in_means[in_means$Vowel == "FLEECE", ]$F2_mean
+  dress_F1 <- in_means[in_means$Vowel == "DRESS", ]$F1_mean
+  dress_F2 <- in_means[in_means$Vowel == "DRESS", ]$F2_mean
+  
+  if (fleece_F1 < dress_F1) {
+    fleece_dress_F1 <- fleece_F1
+    fleece_dress_F2 <- fleece_F2
+  } else {
+    fleece_dress_F1 <- dress_F1
+    fleece_dress_F2 <- dress_F2
+  }
+  
+  out_fcr <-
+    (thought_F2 + start_F2 + fleece_dress_F1 + thought_F1) / (fleece_dress_F2 + start_F1)
+}
+
+VSA_triangle_expanded <- function(in_means) {
+  thought_F1 <- in_means[in_means$Vowel == "THOUGHT", ]$F1_mean
+  thought_F2 <- in_means[in_means$Vowel == "THOUGHT", ]$F2_mean
+  start_F1 <- in_means[in_means$Vowel == "START", ]$F1_mean
+  start_F2 <- in_means[in_means$Vowel == "START", ]$F2_mean
+  fleece_F1 <- in_means[in_means$Vowel == "FLEECE", ]$F1_mean
+  fleece_F2 <- in_means[in_means$Vowel == "FLEECE", ]$F2_mean
+  dress_F1 <- in_means[in_means$Vowel == "DRESS", ]$F1_mean
+  dress_F2 <- in_means[in_means$Vowel == "DRESS", ]$F2_mean
+  
+  if (fleece_F1 < dress_F1) {
+    fleece_dress_F1 <- fleece_F1
+    fleece_dress_F2 <- fleece_F2
+  } else {
+    fleece_dress_F1 <- dress_F1
+    fleece_dress_F2 <- dress_F2
+  }
+  
+  out_vsa <-
+    0.5 * abs(
+      fleece_dress_F1 * (start_F2 - thought_F2) +
+        thought_F1 * (fleece_dress_F2 - start_F2) +
+        start_F1 * (thought_F2 - fleece_dress_F2)
+    )
+}
+```
+
+# Pre-processing of the data {#sec-pre-analysis}
+
+::: callout-note
+The ensuing pipeline draws heavily on the supplementary materials from
+@RN602, which can be viewed at the following NZILBB GitHub
+[repository](github.com/nzilbb/qb_stability_public). The pipeline in
+@RN602 draws, in turn, on the analysis pipeline developed by @RN506 in
+their analysis of ONZE data which can be viewed at
+[this](https://nzilbb.github.io/Covariation_monophthongs_NZE/Covariation_monophthongs_analysis.html#Sound_change_GAMM_summaries)
+repository.
+:::
+
+Because our analysis involves formant measures extracted automatically
+from transcripts of spontaneous speech that have been automatically
+force-aligned in LaBB-CAT, the extraction includes a lot of data that
+is:
+
+- Not the focus of our research question (e.g., unstressed vowels)
+
+- A potential measurement error (i.e., mis-tracking of formants via
+  processWithPraat)
+
+We therefore implement a filtering and processing pipeline that is
+intended to include tokens that are the object of our analysis, and
+exclude outlier tokens. We would like to make clear that what we are
+trying to identify are likely measurement errors due to either
+mis-alignment or mis-tracking of the first/second formant for a given
+vowel token.
+
+We acknowledge it is possible, however, that in this process we do
+remove accurately tracked, outlying measures. At the same time, we ended
+up using fairly loose thresholds for identifying outlying F1/F2 values.
+We also illustrate in @sec-comparing-across-filters that the results are
+comparable to results from the same analysis applied to VSA measures
+calculate from more stringently filtered data.
+
+## Filtering incomplete data
+
+We have already removed a series of highly frequent 'stop' words
+contained in the @lst-stopwords. This was motivated by evidence that
+highly frequent words can behave differently in vowel duration/reduction
+and patterns of sound change [@RN1126; @RN956; @RN1127] . We also filter
+out hesitations/incomplete words and any tokens that lack a
+corresponding transcription of the word.
+
+We did not run this step in the supplementaries so that individual words
+could be anonymised from the outset in the publicly shared data frame.
+@lst-stopwords does contain the code for the equivalent filtering step.
+
+```{r code-stopwords}
+#| lst-label: lst-stopwords
+#| lst-cap: Excluded stop words
+#| eval: false
+
+stopwords <- c(
+  'a',
+  'ah',
+  'ahh',
+  'am',
+  'an',
+  'and',
+  'are',
+  "aren't",
+  'as',
+  'at',
+  'aw',
+  'because',
+  'but',
+  'could',
+  'do',
+  "don't",
+  'eh',
+  'for',
+  'from',
+  'gonna',
+  'had',
+  'has',
+  'have',
+  'he',
+  "he's",
+  'her',
+  'high',
+  'him',
+  'huh',
+  'i',
+  "i'll",
+  "i'm",
+  "i've",
+  "i'd",
+  'in',
+  'into',
+  'is',
+  'it',
+  "it's",
+  'its',
+  'just',
+  'mean',
+  'my',
+  'nah',
+  'not',
+  'of',
+  'oh',
+  'on',
+  'or',
+  'our',
+  'says',
+  'she',
+  "she's",
+  'should',
+  'so',
+  'than',
+  'that',
+  "that's",
+  'the',
+  'them',
+  'there',
+  "there's",
+  'they',
+  'this',
+  'to',
+  'uh',
+  'uhh',
+  'um',
+  'up',
+  'was',
+  "wasn't",
+  'we',
+  'were',
+  'what',
+  'when',
+  'which',
+  'who',
+  'with',
+  'would',
+  'yeah',
+  'you',
+  "you've"
+)
+
+# Function used to remove tokens
+word_filter <- function(in_data) {
+  in_data %>%
+    rename(Word = text) %>%
+    filter(
+      #filter out tokens with hesitations!grepl("~", Word),
+      #filter out tokens which do not have the word transcribed!is.na(Word),
+      Word != "",
+      Word != " ",
+      # filter stop words!(Word_clean %in% stopwords |
+      Word %in% stopwords
+    )
+}
+
+vowels_filt <- word_filter(vowels) 
+
+# still 294159 tokens
+```
+
+Next, we remove tokens which are, or are likely to be, errors introduced
+by forced alignment and formant tracking.
+
+First, we remove tokens which have:
+
+- infeasibly short or long duration,
+
+- formant values of 1100 Hz or greater,
+
+- missing speaker metadata, or
+
+- missing formant values.
+
+```{r filter-outliers}
+error_filter <- function(in_data) {
+  out_data <- in_data %>%
+    filter(
+      #filter tokens with very short or long vowel durations
+      between(VowelDur, 0.01, 2),
+      # Remove all tokens with F1 at or above 1100hz.
+      F1_50 < 1100, 
+      #filter speakers with missing gender
+      !is.na(Gender), 
+      !Gender == "",
+       # Filter speakers with missing age.
+      !is.na(Age_category),
+      Age_category != 'na', 
+      # Filter missing formant values.
+      !is.na(F1_50), 
+      !is.na(F2_50)
+    )
+}
+
+vowels_filt <- error_filter(vowels_filt)
+
+# 280869 tokens, 13290 tokens removed
+```
+
+We also remove unstressed tokens.
+
+```{r filter-stress}
+unstressed_filter <- function(in_data) {
+  out_data <- in_data %>% filter(
+    #filter any unstressed tokens
+    stress != "0" 
+  )
+}
+
+vowels_filt <- vowels_filt %>%
+  unstressed_filter()
+
+# 201553 tokens, 79316 removed
+```
+
+## Removal of liquids {#sec-removal-of-liquids}
+
+In the next stage of pre-processing, we remove vowels in pre-lateral or
+pre-rhotic position. The remove of vowel tokens before liquids is
+motivated by systematic differences between NZE vowels in these
+environments relative to other vowels in the same lexical set but
+different environments. As highlighted by the success of a [Marsden
+Grant](https://www.royalsociety.org.nz/what-we-do/funds-and-opportunities/marsden/awarded-grants/marsden-fund-awards-2025)
+for investigating pre-lateral vowels in NZE, the baseline phonemic
+status of pre-lateral vowels in NZE remains remarkably unclear.
+
+Nonetheless, a reviewer reasonably asked about the choice of
+[thought]{.smallcaps} as corner vowel, and whether pre-lateral
+[goose]{.smallcaps} is a potential option. As @fig-agegroup-1 to
+@fig-agegroup-6 illustrate, in our data pre-lateral [goose]{.smallcaps}
+is consistently more front than [thought]{.smallcaps} (although
+retracted relative to non-pre-lateral [goose]{.smallcaps}) across age
+groups. The relative peripherality of [dress]{.smallcaps} and
+[fleece]{.smallcaps}, by contrast, is not stable across age groups, with
+a clear distinction in the older age groups that reduces for speakers,
+with the average [dress]{.smallcaps} slightly more peripheral for the
+second-youngest age group (see @fig-agegroup-2).
+
+In addition to the unclear phonemic status of pre-lateral tokens in NZE,
+the comparatively low frequency of pre-lateral tokens would result in us
+having to exclude more speakers (that is, there will be more speakers
+who do not have at least five tokens per peripheral vowel category). We
+have, therefore, opted to remove pre-liquid tokens in this analysis and
+use [thought]{.smallcaps} as a peripheral vowel, but incorporate the
+variable peripherality of [dress]{.smallcaps} and [fleece]{.smallcaps}
+into the reported measures of vowel space area.
+
+@lst-mean-vowels below calculates vowels means for the vowels
+[dress]{.smallcaps} , [fleece]{.smallcaps}, [start, strut,
+thought]{.smallcaps} and [goose]{.smallcaps} in pre-lateral and other
+environments across age groups and individuals speakers. The means are
+visualised for each age group in @fig-agegroup-1 through @fig-agegroup-6
+(one figure per tab).
+
+```{r vowel-space}
+#| lst-label: lst-mean-vowels
+#| lst-cap: Calculate vowel means within and across speakers in each age group
+
+# create speaker-level means
+means_speaker <- vowels_filt %>%
+  mutate(
+    # identify pre-lateral vowels
+    Vowel = case_when(following_segment == 'l' ~ paste0(Vowel, "_L"), T ~ Vowel),
+    Vowel = as.factor(Vowel)
+  ) %>%
+  # select relevant subset
+  filter(Vowel %in% c(
+    "DRESS",
+    "FLEECE",
+    "START",
+    "STRUT",
+    "GOOSE",
+    "GOOSE_L",
+    "THOUGHT"
+  )) %>%
+  group_by(Speaker_anon, Age_category, Vowel) %>%
+  summarise(F1_mean = mean(F1_50, na.rm = T),
+            F2_mean = mean(F2_50, na.rm = T)) %>%
+  ungroup()
+
+# create across-speaker means
+means_all <- vowels_filt %>%
+  mutate(Vowel = case_when(following_segment == 'l' ~ paste0(Vowel, "_L"), T ~ Vowel)) %>%
+  filter(Vowel %in% c(
+    "DRESS",
+    "FLEECE",
+    "START",
+    "STRUT",
+    "GOOSE",
+    "GOOSE_L",
+    "THOUGHT"
+  )) %>%
+  group_by(Vowel, Age_category) %>%
+  summarise(F1_mean = mean(F1_50, na.rm = T),
+            F2_mean = mean(F2_50, na.rm = T)) %>%
+  ungroup() 
+```
+
+::: {#comparing-goose-positions .panel-tabset}
+### **18-35**
+
+```{r vowels-agegroup-1}
+#| label: fig-agegroup-1
+#| fig-cap: Mean vowel space for the youngest age group
+ 
+ggplot(
+  data = means_speaker %>% filter(Age_category == "18-35"),
+  aes(
+    x = F2_mean,
+    y = F1_mean,
+    colour = Vowel,
+    label = Vowel
+  )
+) +
+  geom_point(alpha = 0.25) +
+  geom_point(data = means_all %>% 
+               filter(Age_category == "18-35"),
+             size = 3) +
+  xlim(c(2700,600)) +
+  ylim(c(1100, 100))+
+  labs(x = "Mean Midpoint F2", y = "Mean Midpoint F1") +
+  coord_fixed()
+
+```
+
+### **36-45**
+
+```{r vowels-agegroup-2}
+#| label: fig-agegroup-2
+#| fig-cap: Mean vowel space for the second youngest age group
+ 
+ggplot(
+  data = means_speaker %>% filter(Age_category == "36-45"),
+  aes(
+    x = F2_mean,
+    y = F1_mean,
+    colour = Vowel,
+    label = Vowel
+  )
+) +
+  geom_point(alpha = 0.25) +
+  geom_point(data = means_all %>% 
+               filter(Age_category == "36-45"),
+             size = 3) +
+  xlim(c(2700, 600)) +
+  ylim(c(1100, 100)) +
+  labs(x = "Mean Midpoint F2", y = "Mean Midpoint F1") +
+  coord_fixed()
+```
+
+### **46-55**
+
+```{r vowels-agegroup-3}
+#| label: fig-agegroup-3
+#| fig-cap: Mean vowel space for the third youngest age group
+ 
+ggplot(
+  data = means_speaker %>% filter(Age_category == "46-55"),
+  aes(
+    x = F2_mean,
+    y = F1_mean,
+    colour = Vowel,
+    label = Vowel
+  )
+) +
+  geom_point(alpha = 0.25) +
+  geom_point(data = means_all %>% 
+               filter(Age_category == "46-55"),
+             size = 3) +
+  xlim(c(2700, 600)) +
+  ylim(c(1100, 100)) +
+  labs(x = "Mean Midpoint F2", y = "Mean Midpoint F1") +
+  coord_fixed()
+```
+
+### **56-65**
+
+```{r vowels-agegroup-4}
+#| label: fig-agegroup-4
+#| fig-cap: Mean vowel space for the fourth youngest/third oldest age group
+ 
+ggplot(
+  data = means_speaker %>% filter(Age_category == "56-65"),
+  aes(
+    x = F2_mean,
+    y = F1_mean,
+    colour = Vowel,
+    label = Vowel
+  )
+) +
+  geom_point(alpha = 0.25) +
+  geom_point(data = means_all %>%
+               filter(Age_category == "56-65"),
+             size = 3) +
+  xlim(c(2700, 600)) +
+  ylim(c(1100, 100)) +
+  labs(x = "Mean Midpoint F2", y = "Mean Midpoint F1") +
+  coord_fixed()
+```
+
+### **66-75**
+
+```{r vowels-agegroup-5}
+#| label: fig-agegroup-5
+#| fig-cap: Mean vowel space for the second oldest age group
+ 
+ggplot(
+  data = means_speaker %>% 
+    filter(Age_category == "66-75"),
+  aes(
+    x = F2_mean,
+    y = F1_mean,
+    colour = Vowel,
+    label = Vowel
+  )
+) +
+  geom_point(alpha = 0.25) +
+  geom_point(data = means_all %>% 
+               filter(Age_category == "66-75"),
+             size = 3) +
+  xlim(c(2700,600)) +
+  ylim(c(1100, 100))+
+  labs(x = "Mean Midpoint F2", y = "Mean Midpoint F1") +
+  coord_fixed()
+```
+
+### **76-85+**
+
+```{r vowels-agegroup-6}
+#| label: fig-agegroup-6
+#| fig-cap: Mean vowel space for the  oldest age group
+ 
+ggplot(
+  data = means_speaker %>% 
+    filter(Age_category == "76-85+"),
+  aes(
+    x = F2_mean,
+    y = F1_mean,
+    colour = Vowel,
+    label = Vowel
+  )
+)+
+  geom_point(alpha = 0.25) +
+  geom_point(data = means_all %>% 
+               filter(Age_category == "76-85+"), size = 3) +
+  xlim(c(2700,600)) +
+  ylim(c(1100, 100))+
+  labs(x = "Mean Midpoint F2", y = "Mean Midpoint F1") +
+  coord_fixed()
+```
+:::
+
+The code chunk below removes pre-liquid vowels and marks out pre-labial
+and pre-velar tokens.
+
+```{r remove-liquids}
+liquid_filter <- function(in_data) {
+  out_data <- in_data %>% mutate(
+    following_segment_category = fct_collapse(
+      as_factor(following_segment),
+      labial = c('m', 'p', 'b', 'f', 'w'),
+      velar = c('k', 'g', 'N'),
+      liquid = c('r', 'l'),
+      other_level = "other"
+    ),
+  ) %>%
+    filter(!following_segment_category == 'liquid')
+}
+
+vowels_filt <- vowels_filt %>%
+  liquid_filter()
+
+# 178154 tokens, 23399 tokens removed
+```
+
+## Removal of outliers and speakers with low tokens {#sec-removal-of-outliers}
+
+In this section, we identify and remove tokens with a F1 or F2
+measurement 3.5 Standard Deviations above the mean for each monophthong
+and speaker. We then remove tokens in the top 97.5% and bottom 2.5% of
+values (i.e., the outlying 5% of overall tokens). @RN602 implement
+stricter thresholds of 2.5 SD from the mean and the top/bottom 5% of
+tokens. We did originally implement the same thresholds as @RN602.
+However, a reviewer asked what happened to our results when we used
+looser filtering thresholds, and the results turned out to be largely
+unchanged (see @sec-comparing-across-filters). We have, therefore, opted
+to retain more data here and maximise the data included in the analysis.
+
+In an ideal world, we would filter outliers for the real time
+participants by vowel **and** corpus. Doing so here places two of the
+speakers below our minimum threshold for token numbers (for
+[start]{.smallcaps} in particular). Rather than lose 16% of the
+real-time participants, we filter their outliers based on their overall
+tokens. The chunk below applies both filtering thresholds to the data,
+and stores each resulting dataframe separately.
+
+```{r filter-SD}
+sd_filter <- function(in_data, sd_limit = 2.5) {
+  vowels_all_summary <- in_data %>%
+    # Remove tokens at +/- sd limit (default 2.5 sd)
+    group_by(Speaker_anon, Vowel) %>%
+    summarise(
+      #calculate the summary statistics required for the outlier       removal.
+      n = n(),
+      mean_F1 = mean(F1_50, na.rm = TRUE),
+      mean_F2 = mean(F2_50, na.rm = TRUE),
+      sd_F1 = sd(F1_50, na.rm = TRUE),
+      sd_F2 = sd(F2_50, na.rm = TRUE),
+      # Calculate cut off values.
+      max_F1 = mean(F1_50) + sd_limit*(sd(F1_50)),
+      min_F1 = mean(F1_50) - sd_limit*(sd(F1_50)),
+      max_F2 = mean(F2_50) + sd_limit*(sd(F2_50)),
+      min_F2 = mean(F2_50) - sd_limit*(sd(F2_50))
+    )
+
+  #this is the main outlier filtering step.
+  out_data <- in_data %>%
+    inner_join(vowels_all_summary) %>%
+    mutate(
+      outlier = ifelse(
+        F1_50 > min_F1 &
+          F1_50 < max_F1 &
+          F2_50 > min_F2 &
+          F2_50 < max_F2, 
+        FALSE, 
+        TRUE
+      )
+    ) %>%
+    group_by(Speaker_anon, Vowel) %>%
+    filter(outlier == FALSE) %>%
+    ungroup() %>% 
+    dplyr::select(
+      -c(
+        outlier, n, mean_F1, mean_F2, sd_F1,
+        sd_F2, max_F1, min_F1, max_F2, min_F2,
+      )
+    )
+}
+
+tails_filter <- function(in_data, tails = 0.05) {
+  out_data <- in_data %>% 
+    group_by(Speaker_anon, Vowel) %>%
+    mutate(
+      # calculate 5% tails for F1 and F2
+      F1_quant5 = quantile(F1_50, tails),
+      F2_quant5 = quantile(F2_50, tails),
+      F1_quant95 = quantile(F1_50, 1 - tails),
+      F2_quant95 = quantile(F2_50, 1 - tails),
+      # Determine tokens in 5% tails for either F1 or F2
+      outlier_quant = ifelse(
+        F1_50 > F1_quant95 | 
+          F2_50 > F2_quant95 | 
+          F1_50 < F1_quant5 | 
+          F2_50 < F2_quant5, 
+        TRUE, 
+        FALSE
+      )
+    ) %>%
+    ungroup() %>%
+    # Remove outliers
+    filter(outlier_quant == FALSE) %>%
+    # Tidy up by removing auxiliary columns generated during calculation.
+    dplyr::select(-contains("quant"))
+}
+
+# Create table with different SD and tail thresholds
+filter_params <- tibble(
+  name = c(
+    "2.5SD_5",
+    "3.5SD_2.5"
+  ),
+  sd_limit = c(2.5, 3.5),
+  tails = c(0.05, 0.025)
+)
+
+# Filter data according to both sets of thresholds
+filtered_data <- filter_params %>%
+  mutate(
+    data = map2(
+      sd_limit,
+      tails,
+      ~ vowels_filt %>%
+        sd_filter(sd_limit = .x) %>%
+        tails_filter(tails = .y)
+    ),
+    n_before = nrow(vowels_filt),
+    n_after = map_int(data, nrow),
+    n_removed = n_before - n_after,
+    percent_retained = 100 * n_after / n_before
+  )
+
+# 134057/152729 tokens for 2.5/3.5 SD thresholds
+```
+
+In the next chunk we remove the vowel [foot]{.smallcaps} from the data
+because of its relatively low frequency (see @tbl-foot). While less
+relevant to our reported analysis as [foot]{.smallcaps} is not included
+in the vowel space area metric calculations, removing the lexical set
+means the number of speakers we can include when considering
+apparent-time change in the normalised vowel space
+(@sec-change-for-individual-vowels) is much higher than it otherwise
+would be. Many speakers would be excluded for not having insufficient
+tokens in the [foot]{.smallcaps} category for normalisation.
+
+```{r check-vowel-counts}
+#| label: tbl-foot
+#| tbl-cap: Vowel proportions in combined real and apparent-time data. Tokens are included for the reported filtering thresholds (3.5 SD) and the more stringent filtering (2.5SD)
+ 
+vowel_counts <- function(in_data) {
+  in_data %>%
+    group_by(Vowel) %>%
+  summarise(n = n()) %>%
+  mutate(
+    rate = n / sum(.$n) * 100
+  ) %>%
+  arrange(n)
+}
+
+vowel_summary <- filtered_data %>%
+  mutate(
+    counts = map(data, vowel_counts)
+  ) %>%
+  select(name, counts) %>%
+  tidyr::unnest(counts)
+
+vowel_summary_wide <- vowel_summary %>%
+  select(name, Vowel, n) %>%
+  tidyr::pivot_wider(
+    names_from = name,
+    values_from = n
+  )
+
+kable(vowel_summary_wide)
+
+filtered_data <- filtered_data %>% 
+ mutate(data= map(data, ~.x %>% 
+  filter(Vowel != "FOOT")))
+
+# 130569/148913 tokens
+```
+
+Finally, we remove speakers who do not have at least five vowel tokens
+for each of the [fleece]{.smallcaps}, [thought]{.smallcaps},
+[start]{.smallcaps}, and [dress]{.smallcaps} vowel sets. This step
+ensures that the averages used to calculate FCR and VSA come from
+multiple instances of the vowel.
+
+```{r remove-speakers-few-tokens}
+low_n_filter <- function(in_data) {
+  low_speakers <- in_data %>%
+    mutate(
+      Vowel = droplevels(Vowel)
+    ) %>% 
+    # .drop is required to get situations in which a speaker has NO tokens for
+    # a given vowel. It ensures a group for all levels of the vowel factor 
+    # (including those not present in the data for a given speaker)
+    group_by(Speaker_anon, transcript_qb_corpus, Vowel, .drop = FALSE) %>% 
+    count() %>%
+    ungroup() %>%
+    filter(Vowel %in% c("FLEECE","THOUGHT","START","DRESS") & n < 5) %>%
+    pull(Speaker_anon)
+  
+  out_data <- in_data %>%
+    ungroup() %>%
+    filter(!Speaker_anon %in% low_speakers)
+}
+
+filtered_data <- filtered_data %>%
+ mutate(data= map(data, ~low_n_filter(.x)))
+
+# 122024/139480 tokens
+```
+
+## Checking vowel space overlap
+
+Here we check for individual speakers whose vowels substantially overlap
+one another (hence the extraction of non-peripheral vowels). Overlap
+across all vowel categories is one likely indicator of systematic vowel
+tracking issues in the formant extraction process.
+
+First, we create a function to calculate the F1 and F2 mean and standard
+deviation for each vowel and speaker. Second, we create a function to
+calculate the distances between vowels within individual speakers' vowel
+spaces.
+
+```{r vowel-space-check}
+speaker_means <- function(in_data) {
+  out_data <- in_data %>%
+    group_by(Speaker_anon, transcript_qb_corpus, Vowel) %>% 
+    summarise(
+      n = n(),
+      F1_mean = mean(F1_50),
+      F2_mean = mean(F2_50),
+      F1_sd = sd(F1_50),
+      F2_sd = sd(F2_50)
+    ) 
+}
+
+speaker_distances <- function(in_data) {
+  out_data <- in_data %>%
+    mutate(
+    #calculate the euclidean distance matrix between the vowel      means for each speaker
+    Dist = colMeans(
+      as.matrix(dist(cbind(F1_mean, F2_mean)))
+      )
+    ) %>%
+    ungroup() %>%
+    #calculate the mean distance across all vowels (by speaker)
+    group_by(Speaker_anon, transcript_qb_corpus) %>% 
+    summarise(
+      mean_dist = mean(Dist)
+    ) %>%
+    #create a new variable for use in plot labelling.
+    mutate(
+      Speaker_dist = paste(round(mean_dist, 2), Speaker_anon, transcript_qb_corpus)
+    ) 
+}
+
+```
+
+We then apply those functions to both the more and less stringently
+filtered data, and plot the distribution of the distances between vowels
+for the combined apparent and real time data. The red line corresponds
+to 2 standard deviations below the mean distance between vowels.
+
+```{r calculate-vowel-distances}
+filtered_data <- filtered_data %>% 
+ mutate(means= map(data, speaker_means),
+        distances = map(means, speaker_distances))
+
+distance_plot <- function(in_data) {
+  out_plot <- in_data %>%
+    ggplot(
+      aes(x = mean_dist)
+    ) +
+    geom_density() +
+    geom_vline(
+      xintercept = mean(in_data$mean_dist), 
+      linetype = 1
+    ) +
+    geom_vline(
+      xintercept = mean(in_data$mean_dist) + 
+        2*sd(in_data$mean_dist), 
+      linetype = 2
+    ) +
+    geom_vline(
+      xintercept = mean(in_data$mean_dist) - 
+        2*sd(in_data$mean_dist), 
+      linetype = 2, 
+      colour = "red") +
+    theme_bw() +
+    labs(
+      title = "Distribution of Mean Euclidean Distance Between Vowels for Each Speaker",
+      x = "Mean Euclidian Distance",
+      y = "Density"
+    )
+}
+
+filtered_data <- filtered_data %>% 
+  mutate(distance_plots = map(distances, distance_plot))
+
+```
+
+::: panel-tabset
+### Reported data
+
+```{r plot-distribution-3.5SD}
+#| label: fig-dist-35SD
+#| fig-cap: Distribution of distances between vowels for each speaker in reported data
+ 
+filtered_data$distance_plots[[2]]
+```
+
+### More stringently filtered data
+
+```{r plot-distribution-2.5SD}
+#| label: fig-dist-25SD
+#| fig-cap: Distribution of distances between vowels for each speaker in more stringently filtered data
+filtered_data$distance_plots[[1]]
+```
+:::
+
+We now visualise the vowel spaces of the speakers whose mean distance
+between vowels falls to the left of the red line.
+
+```{r identify-outlier-vowel-distances}
+outlier_speakers <- function(mean_data, dist_data) {
+  out_data <- mean_data %>%
+    inner_join(dist_data) %>%
+    filter(mean_dist < mean(dist_data$mean_dist) -
+             2 * sd(dist_data$mean_dist))
+}
+
+outlier_vs_plot <- function(vowel_data, outlier_data) {
+  out_plot <- vowel_data %>%
+    filter(Speaker_anon %in% outlier_data$Speaker_anon) %>%
+    left_join(., outlier_data, by = c("Speaker_anon", "Vowel")) %>%
+    arrange(mean_dist) %>%
+    ggplot(aes(x = F2_50, y = F1_50, colour = Vowel)) +
+    geom_point(size = 0.2, alpha = 0.5) +
+    stat_ellipse(level = 0.67) +
+    geom_text(data = outlier_data,
+              aes(x = F2_mean, y = F1_mean, label = Vowel),
+              size = 2) +
+    scale_x_reverse() +
+    scale_y_reverse() +
+    theme_bw() +
+    theme(legend.position = "none") +
+    labs(title = "Low Mean Euclidean Distance Vowel Spaces") + facet_wrap_paginate(vars(Speaker_dist), scales = "free")
+}
+
+filtered_data <- filtered_data %>%
+  mutate(
+    outliers = map2(means, distances, ~ outlier_speakers(.x, .y)),
+    outlier_plots = map2(data, outliers, ~ outlier_vs_plot(.x, .y)
+    )
+  )
+```
+
+::: panel-tabset
+### Reported data
+
+```{r plot-outliers-3.5SD}
+#| label: fig-plots-35SD
+#| fig-cap: Vowel spaces of speakers with mean distance between vowel 2 SD below mean in reported data (reported filtering)
+ 
+filtered_data$outlier_plots[[2]]
+```
+
+### More stringently filtered data
+
+```{r plot-outliers-2.5SD}
+#| label: fig-plots-25SD
+#| fig-cap: Vowel spaces of speakers with mean distance between vowel 2 SD below mean in more stringently filtered data
+ 
+filtered_data$outlier_plots[[1]]
+```
+:::
+
+@fig-plots-35SD and @fig-plots-25SD both have share four of same five
+speakers. We do not see evidence of global formant tracking failure, but
+there are clear tracking issues in F2 for **QBT_M_337**. We therefore
+exclude them in the chunk below.
+
+```{r exclude-outlier}
+# exclude speaker with funky GOOSE
+qb1_speakers_to_exclude <- c("QBT_M_337")
+
+filtered_data <- filtered_data %>% 
+  mutate(data = map(data, ~.x %>% filter(!Speaker_anon %in% qb1_speakers_to_exclude)))
+```
+
+## Bark transformation {#sec-bark-transformation}
+
+As we discuss in the manuscript, our interest in age-based differences
+in vowel space area is not limited to what @RN1128 characterises as
+'phonetic' variation (variation that affects listener perception of
+vowel category). We are as interested in 'non-phonetic' acoustic
+variation potentially linked to speaker physiology or style as we are
+phonetic variation linked to the perception and categorisation of
+vowels. It is not, therefore, in our interest to implement normalisation
+procedures that theoretically account for variability in vocal tract
+length, differences in morphology (shape/size of other articulators), or
+differences in articulatory strategy.
+
+We are, though, still interested in capturing patterns that are
+perceptually meaningful to listeners. We have therefore chosen a middle
+ground and implement Bark-transformation of the extracted formant
+measures using the `PhonR` package. We chose Bark-transformed measues
+over the raw formants based on evidence that vowel space area measures
+based on Bark-transformed formant values correlate more strongly with
+perceived intelligibility than the same measures based on raw formant
+measures [@RN959].
+
+The code chunk below implements Bark-transformation of the data.
+
+```{r bark-transformation}
+filtered_data <- filtered_data %>%
+  mutate(
+    data = map(data, ~ .x %>%
+                 mutate(
+                   F1_bark = normBark(F1_50), 
+                   F2_bark = normBark(F2_50)
+                 )),
+    data = map(data, ~ .x %>%
+                 mutate(
+                   F1_log = normLog(F1_50), 
+                   F2_log = normLog(F2_50)
+                 ))
+  )
+
+vowelSpace <- function(in_data, F1, F2){
+  in_data %>% 
+    ggplot()+
+  geom_point(    aes(
+      x = F2,
+      y = F1,
+      colour = Gender
+    ), alpha=0.4) +
+  facet_wrap(vars(Vowel)) +
+  scale_y_reverse()+
+  scale_x_reverse()
+}
+
+# apply vowel space vis function
+filtered_data <- filtered_data %>%
+  mutate(
+    vowelSpace_raw = map(data,  ~ vowelSpace(.x, .x$F1_50, .x$F2_50)),
+    vowelSpace_bark = map(data,  ~ vowelSpace(.x, .x$F1_bark, .x$F2_bark))
+  )
+
+```
+
+When we visualise each vowel in unnormalised F1-F2 space across
+filtering conditions, we see that there is minimal differences in the
+shape of the distribution for almost all vowels except
+[thought]{.smallcaps}, where we have a larger distribution of tokens
+above \~2150 Hz in F2.
+
+::: panel-tabset
+### Raw data
+
+```{r vowel-space-raw-3.5}
+#| label: fig-vowels-35SD
+#| fig-cap: Vowels in unnormalised F1/F2 space (reported filtering threshold)
+ 
+filtered_data$vowelSpace_raw[[2]]
+```
+
+```{r vowel-space-raw-2.5}
+#| label: fig-vowels-25SD
+#| fig-cap: Vowels in unnormalised F1/F2 space (more stringent filtering threshold)
+ 
+filtered_data$vowelSpace_raw[[1]]
+```
+
+### Bark-transformed data
+
+```{r vowel-space-bark-3.5}
+#| label: fig-vowels-bark-35SD
+#| fig-cap: Vowels in Bark-transformed F1/F2 space (reported filtering threshold)
+ 
+filtered_data$vowelSpace_bark[[2]]
+```
+
+```{r vowel-space-bark-2.5}
+#| label: fig-vowels-bark-25SD
+#| fig-cap: Vowels in Bark-transformed F1/F2 space (more stringent filtering threshold)
+ 
+filtered_data$vowelSpace_bark[[1]]
+```
+:::
+
+Let's investigate these [thought]{.smallcaps} outliers and their
+sources. @tbl-thought-outliers summarises the number of tokens above
+this threshold per speaker. We can see that one quarter of the outlier
+tokens comes from 3 speakers. Manual inspection of these tokens reveals
+that the measures have been incorrectly tracked. The more stringent
+filtering thresholds in @RN602 do, therefore, seem to have been more
+effective in removing tracking errors for [thought]{.smallcaps}
+specifically.
+
+```{r thought-outliers-tab}
+#| label: tbl-thought-outliers
+#| tbl-cap: Summary of THOUGHT token numbers for per speaker above 2150 Hertz in F2 dimension
+ 
+thought_outliers <- filtered_data %>%
+  mutate(data_man_filt = map(data, ~ .x %>% filter((
+    Vowel %in% c("THOUGHT") & F2_50  > 2150
+  ))))
+
+thought_outliers$data_man_filt[[2]] %>% 
+  group_by(Speaker_anon) %>% 
+  count() %>% 
+  ungroup() %>% 
+  mutate(total = sum(n), 
+         prop = (n / total) * 100) %>%
+  arrange(desc(prop)) %>% 
+  kable()
+```
+
+We have therefore opted to manually remove tokens above this threshold
+for our analysis. As with the altered SD thresholds, we note this
+decision does not substantially change the results (see
+@sec-comparing-across-filters). When we re-visualise each vowel in
+Bark-transformed space in @fig-vowels-bark-fil-35SD and
+@fig-vowels-bark-fil-25SD, we see an improved alignment in the
+distribution of vowel spaces.
+
+```{r remove-thought-outliers}
+
+filtered_data <- filtered_data %>%
+  mutate(data_man_filt = map(data, ~ .x %>% filter(!(
+    Vowel %in% c("THOUGHT") & F2_50  > 2150
+  ))))
+
+filtered_data <- filtered_data %>%
+  mutate(
+    vowelSpace_raw = map(data_man_filt,  ~ vowelSpace(.x, .x$F1_50, .x$F2_50)),
+    vowelSpace_bark = map(data_man_filt,  ~ vowelSpace(.x, .x$F1_bark, .x$F2_bark))
+  )
+
+```
+
+::: panel-tabset
+### Reported filtering
+
+```{r vowels-post-filt-35}
+#| label: fig-vowels-bark-fil-35SD
+#| fig-cap: Vowels in Bark-transformed F1/F2 space (reported filtering threshold)
+ 
+ filtered_data$vowelSpace_bark[[2]]
+
+```
+
+### More stringent thresholds
+
+```{r vowels-post-filt-25}
+#| label: fig-vowels-bark-fil-25SD
+#| fig-cap: Vowels in Bark-transformed F1/F2 space (more stringent filtering threshold)
+ 
+  filtered_data$vowelSpace_bark[[1]]
+```
+:::
+
+# Calculating vowel space area {#sec-calculating-vowel-space-area}
+
+We now have our main data frame for the reported analysis. The
+apparent-time participant and token numbers are summarised in
+@tbl-speakers-apparent and , @tbl-vowels-apparent respectively.
+
+```{r speakers-apparent}
+#| label: tbl-speakers-apparent
+#| tbl-cap: Summary of speaker counts by age group and gender in the apparent time data
+ 
+filtered_data$data_man_filt[[2]] |> 
+  filter(Corpus != "quakeboxpanel") |> 
+  group_by(Age_category, Gender) |> 
+  summarise(Participant_count = n_distinct(Speaker_anon))
+```
+
+```{r vowels-apparent}
+#| label: tbl-vowels-apparent
+#| tbl-cap: Summary of vowel tokens in the apparent time data
+
+filtered_data$data_man_filt[[2]] |> 
+  filter(Corpus != "quakeboxpanel") |> 
+  group_by(Vowel) |> 
+  summarise(Vowel_count = n()) |> 
+  arrange(Vowel_count)
+```
+
+The real-time participant and token numbers are correspondingly
+summarised in @tbl-speakers-real and , @tbl-vowels-real respectively.
+
+```{r speakers-real}
+#| label: tbl-speakers-real
+#| tbl-cap: Summary of speaker counts by age group and gender in the real time data
+
+# Remove speaker who didn't meet filtering thresholds at both time points
+panel_ex <- filtered_data$data_man_filt[[2]] %>%
+  filter(!transcript_qb_corpus %in% c("Pilot", "qb1_trend")) %>%
+  mutate(transcript_qb_corpus = factor(transcript_qb_corpus, levels = c("Quake Story", "QB2"))) %>%
+  group_by(Speaker_anon) %>%
+  mutate(rows = n_distinct(transcript_qb_corpus)) %>%
+  filter(rows < 2) %>%
+  distinct(Speaker_anon) |> 
+  pull()
+ 
+filtered_data$data_man_filt[[2]] |> 
+  filter(Corpus == "quakeboxpanel",
+         !Speaker_anon %in% panel_ex) |> 
+  group_by(Gender) |> 
+  summarise(Participant_count = n_distinct(Speaker_anon))
+```
+
+```{r vowels-real}
+#| label: tbl-vowels-real
+#| tbl-cap: Summary of vowel tokens in the real time data
+ 
+filtered_data$data_man_filt[[2]] |> 
+  filter(Corpus == "quakeboxpanel",
+         !Speaker_anon %in% panel_ex) |> 
+  group_by(Vowel) |> 
+  summarise(Vowel_count = n()) |> 
+  arrange(Vowel_count)
+```
+
+The rest of this section contains the code for calculating our measures
+of vowel space area, Vowel Space Area and Formant Centralisation Ratio.
+We also walk through our choice to variably use [fleece]{.smallcaps} and
+[dress]{.smallcaps} in the calculation of these measures. (i.e.,
+according to speaker-dependent peripherality).
+
+The next code chunk below applies the functions in @lst-mean-function
+and @lst-vsa-functions to the following permutations of filtering:
+
+|   | Reported automatic outlier thresholds (3.5 SDs, 2.5% tails) | More stringent automatic outlier thresholds (2.5 SDs, 5% tails) |
+|------------------------|------------------------|------------------------|
+| **Manual [thought]{.smallcaps} outliers removed** | Used in the reported analyses in @sec-reported-analysis-and-results and @sec-panel-analysis | Compared to reported results in @sec-compare-filtering-stringent |
+| **Manual [thought]{.smallcaps} outliers kept** | Compared to reported results in @sec-compare-thought-removal | Not analysed |
+
+: Filtering permutations of the data
+
+The chunk also calculates the mean articulation rate and vowel duration
+for the tokens used to calculate the relevant measure of vowel space
+area.
+
+```{r calculate-vowel-space-measures}
+# create df that separates the different filtering thresholds
+vowel_spaces <- filtered_data %>%
+  select(name, data, data_man_filt) %>%
+  pivot_longer(cols = c("data", "data_man_filt"),
+               names_to = "filtering") %>%
+  rename(data = value)
+
+vowel_spaces_ind <- vowel_spaces %>%
+  unnest(cols = c(data)) %>%
+  nest_by(Speaker_anon, transcript_qb_corpus, name, filtering) %>%
+  mutate(
+    # calculate speaker-level vowel means
+    vowel_means = list(calculate_mean_vowel(data, F1_50, F2_50)),
+    vowel_means_bark = list(calculate_mean_vowel(data, F1_bark, F2_bark)),
+    # calculate speaker-level FCR and VSA measures
+    fcr_raw = list(FCR(vowel_means)),
+    fcr = list(FCR(vowel_means_bark)),
+    fcr_ex = list(FCR_expanded(vowel_means_bark)),
+    vsa_tri = list(VSA_triangle(vowel_means_bark)),
+    vsa_tri_ex = list(VSA_triangle_expanded(vowel_means_bark))
+  )
+
+# create column indicating if FLEECE F1 is lower (higher in vowel space) than DRESS F1
+vowel_spaces_ind <- vowel_spaces_ind %>%
+  mutate(fleece_f1_lower_dress = {
+    means <- calculate_mean_vowel(data, F1_bark, F2_bark)
+    means$F1_mean[means$Vowel == "FLEECE"] <
+      means$F1_mean[means$Vowel == "DRESS"]
+  })
+
+# calculate mean duration and speaking rate with FLEECE only as corner vowel and variable FLEECE/DRESS as corner vowel
+vowel_spaces_ind <- vowel_spaces_ind %>%
+  mutate(
+    duration_fcr = list(
+      data %>%
+        filter(Vowel %in% c("FLEECE", "START", "THOUGHT")) %>%
+        group_by(Vowel) %>%
+        summarise(mean_dur = mean(VowelDur)) %>%
+        ungroup() %>%
+        summarise(mean(mean_dur)) %>%
+        pull()
+    ),
+    speed_fcr = list(
+      data %>%
+        filter(Vowel %in% c("FLEECE", "START", "THOUGHT")) %>%
+        group_by(Vowel) %>%
+        summarise(mean_speed = mean(articulation_rate, na.rm = T)) %>%
+        ungroup() %>%
+        summarise(mean(mean_speed, na.rm = T)) %>%
+        pull()
+    ),
+    duration_fcr_ex = list(if (fleece_f1_lower_dress == TRUE) {
+      data %>%
+        filter(Vowel %in% c("FLEECE", "START", "THOUGHT")) %>%
+        group_by(Vowel) %>%
+        summarise(mean_dur = mean(VowelDur)) %>%
+        ungroup() %>%
+        summarise(mean(mean_dur)) %>%
+        pull()
+    } else{
+      data %>%
+        filter(Vowel %in% c("DRESS", "START", "THOUGHT")) %>%
+        group_by(Vowel) %>%
+        summarise(mean_dur = mean(VowelDur)) %>%
+        ungroup() %>%
+        summarise(mean(mean_dur)) %>%
+        pull()
+    }),
+    speed_fcr_ex = list(if (fleece_f1_lower_dress == TRUE) {
+      data %>%
+        filter(Vowel %in% c("FLEECE", "START", "THOUGHT")) %>%
+        group_by(Vowel) %>%
+        summarise(mean_speed = mean(articulation_rate, na.rm = T)) %>%
+        ungroup() %>%
+        summarise(mean(mean_speed, na.rm = T)) %>%
+        pull()
+    } else{
+      data %>%
+        filter(Vowel %in% c("DRESS", "START", "THOUGHT")) %>%
+        group_by(Vowel) %>%
+        summarise(mean_speed = mean(articulation_rate, na.rm = T)) %>%
+        ungroup() %>%
+        summarise(mean(mean_speed, na.rm = T)) %>%
+        pull()
+    }),
+    across(
+      c(duration_fcr, speed_fcr, duration_fcr_ex, speed_fcr_ex),
+      as.numeric
+    )
+  ) %>%
+  unnest(c(fcr_raw, fcr, fcr_ex, vsa_tri, vsa_tri_ex))
+
+vowel_space_measures <- vowel_spaces_ind %>%
+  select(-vowel_means, -vowel_means_bark, -data)
+
+```
+
+Finally, we select the reported data filtering and joins it with
+relevant participant attributes (age category and gender).
+
+```{r join-measures-attributes}
+
+attributes <- vowels_filt %>%
+  filter(Speaker_anon %in% vowel_spaces_ind$Speaker_anon) %>%
+  select(Speaker_anon, transcript_qb_corpus, Age_category, Gender) %>%
+  distinct() %>%
+  mutate(
+    Age_numeric = as.numeric(factor(
+      Age_category,
+      ordered = TRUE,
+      levels = c("18-35", "36-45", "46-55", "56-65", "66-75", "76-85+")
+    )),
+    gender_f = as.factor(Gender)
+  )
+
+threshold <- "3.5SD_2.5"
+
+# filter reported data frame with looser filtering thresholds
+gam_man_filt <- vowel_space_measures  %>%
+  filter(name == threshold,
+         filtering == "data_man_filt",
+         !Speaker_anon %in% panel_ex) %>%
+  left_join(attributes, by = c("Speaker_anon", "transcript_qb_corpus"))
+```
+
+## [fleece]{.smallcaps} only or variable [fleece]{.smallcaps}/[dress?]{.smallcaps}
+
+This subsection delves more into the decision to analyse vowel space
+area measures that use either average [dress]{.smallcaps} or
+[fleece]{.smallcaps} F1/F2 values depending on what is more peripheral
+for an individual speaker. As @sec-removal-of-liquids discusses, the
+peripherality of [fleece]{.smallcaps} over time is not stable, with mean
+[dress]{.smallcaps} midpoints more peripheral for some age groups in our
+data, particularly the second youngest age group (36-45 year olds). This
+is illustrated in @fig-figure-2 (Figure 2 in the manuscript) which
+recreates @fig-agegroup-2 and @fig-agegroup-6 but using the fully
+filtered data.
+
+```{r figure-2}
+#| label: fig-figure-2
+#| fig-cap: Mean vowel space for the oldest and second youngest age groups (Figure 2 in manuscript)
+
+vowel_space_df <- filtered_data$data[[2]] %>%
+  filter(
+     Age_category %in% c("36-45", "76-85+"),
+     Vowel %in% c("DRESS", "FLEECE", "GOOSE", "THOUGHT", "START", "TRAP")
+   ) %>%
+  group_by(Age_category, Vowel) %>%
+  summarise(F1_50 = mean(F1_50), F2_50 = mean(F2_50)) %>%
+  mutate(Vowel = factor(
+    Vowel,
+    levels = c("FLEECE", "GOOSE" , "THOUGHT", "START", "TRAP", "DRESS")
+  )) %>%
+  arrange(Vowel) %>%
+  # Add first vowel again at end to close the loop
+  bind_rows(slice(., 1))
+
+vowel_space_plot <-  vowel_space_df %>%
+  ggplot(aes(x = F2_50, y = F1_50)) +
+  facet_wrap( ~ Age_category, ncol = 1) +
+  geom_path(data = ~ .x %>% filter(Vowel %in% c("FLEECE", "THOUGHT", "START", "DRESS")), aes(group = Age_category)) +
+  geom_label(aes(label = Vowel), size = 1) +
+  xlim(c(2350,750))+
+  scale_y_reverse() +
+  labs(x = "F2 (Hz)", y = "F1 (Hz)") 
+  
+vowel_space_plot
+
+ggsave(
+  plot = vowel_space_plot + theme_classic(base_size = 4),
+  filename = here('Figures', 'Figure2.tiff'),
+  dpi = 300,
+  width = 2.25,
+  height = 2.25
+)
+```
+
+So does it make a difference whether we only use [fleece]{.smallcaps} to
+calculate our measures of vowel space area/centralisation? On the
+surface, no not really. @fig-fcr-correlation visualises the correlation
+between individual speakers' FCR values calculated using only
+[fleece]{.smallcaps}, and their FCR values calculated using either
+[dress]{.smallcaps} or [fleece]{.smallcaps} .
+
+There is a clear relationship between the two sets of values, supported
+by the results of a pairwise correlation test in @lst-fcr-correlation.
+There is, however, a tendency for some speakers to have a lower FCR
+(corresponding to a less centralised vowel space) when
+[dress]{.smallcaps} rather than [fleece]{.smallcaps} is the more
+peripheral vowel. The relevant question now is whether the speakers
+affected by this difference are evenly distributed across our sample, or
+if affects certain speaker groups more than others.
+
+```{r fcr-correlation-fig}
+#| label: fig-fcr-correlation
+#| fig-cap: Correlation between FCR measures calculated using FLEECE only, and FCR measures calculated use variable FLEECE/DRESS
+ 
+gam_man_filt %>% ggplot(aes(x = fcr, y = fcr_ex)) +
+  geom_point() +
+  geom_smooth(method = "lm") +
+  labs(y = "FCR calculated with variable FLEECE/DRESS", x = "FCR calculated with FLEECE only")
+```
+
+```{r fcr-correlation}
+#| lst-label: lst-fcr-correlation
+#| lst-cap: Correlation between FCR measures calculated using FLEECE only, and variable DRESS/FLEECE
+cor.test(gam_man_filt$fcr, gam_man_filt$fcr_ex, method="pearson")
+```
+
+When we look closer at the speakers whose [dress]{.smallcaps} is more
+peripheral, and whose FCR scores change as a result, the patterning of
+the distribution indicates that using [fleece]{.smallcaps} as the only
+peripheral vowel does not affect the age and gender groups equally.
+@fig-fcr-difference visualises the distribution of speakers whose:
+
+- [fleece]{.smallcaps} is more peripheral and FCR remains unchanged
+  across scores (same)
+
+- [dress]{.smallcaps} is more peripheral and FCR value is higher (more
+  centralised) when [fleece]{.smallcaps} is used as the corner vowel
+  (higher)
+
+- [dress]{.smallcaps} is more peripheral and FCR value is lower (less
+  centralised) when [fleece]{.smallcaps} is used as the corner vowel
+  (lower)
+
+We can see that younger speakers, particularly women, disproportionally
+have a higher FCR (representing greater centralisation) when
+[fleece]{.smallcaps} is used as the default corner vowel compared to FCR
+measures based on speaker-dependent peripherality of [dress]{.smallcaps}
+and [fleece]{.smallcaps}. Relying on FCR measures calculated solely from
+[fleece]{.smallcaps} would, therefore, mean we are potentially and
+inaccurately overestimating centralisation of younger women. As such, we
+have here decided to use variable [dress]{.smallcaps}
+/[fleece]{.smallcaps} as a corner vowel, noting that the correlation
+between both measures is nonetheless very robust.
+
+```{r difference-in-fcr-measures}
+#| label: fig-fcr-difference
+#| fig-cap: Comparing change in FCR measure across age and             gender groups when calculated using FLEECE only
+ 
+gam_man_filt %>%
+  mutate(fcr_diff = case_when(fcr == fcr_ex ~ "Same", fcr > fcr_ex ~ "Higher", T ~ "Lower")) %>%
+  group_by(Age_category, Gender, fcr_diff) %>%
+  summarise(count = n()) %>%
+  group_by(Age_category, Gender) %>%
+  mutate(
+    total = sum(count),
+    prop = count / total * 100,
+    test_prop = sum(prop)
+  ) %>%
+  ggplot(aes(x = Age_category, y = prop, fill = fcr_diff)) +
+  geom_col(colour = "black") +
+  facet_wrap(~ Gender) +
+  labs(y = "Proportion", x = "Age Category", fill = "Difference in FCR (FLEECE)")
+```
+
+# Reported analysis {#reported-analysis}
+
+## Stage 1: fitting GAMs to combined apparent and real time FCR/VSA measures to account for speed and duration effects {#sec-initial-gams}
+
+So far, we have processed our data, calculated our vowel space area
+measures and justified our variable use of
+[fleece]{.smallcaps}/[dress]{.smallcaps} as peripheral vowels in those
+measures. This section contains the code for the reported two-stage
+analysis in the manuscript.
+
+In the first stage of the analysis, we fit separate GAMs to our FCR and
+VSA measures with a single predictor: an interaction term between mean
+duration and mean articulation rate. The goal of this stage of the
+analysis is to capture variation in FCR/VSA captured by individual
+speaking rate and duration tendencies. These GAMs are fit to the vowel
+space measures to the combined panel and apparent-time participants. The
+two data sources are then analysed separately in
+@sec-reported-analysis-and-results and @sec-panel-analysis
+
+@lst-fcr-reported and @lst-vsa-reported included the code for the GAMs
+fit to FCR and VSA measures, respectively, and present the model
+summaries.
+
+::: panel-tabset
+### FCR
+
+```{r reported-gam-fcr}
+#| lst-label: lst-fcr-reported
+#| lst-cap: Initial GAM in reported FCR analysis
+ 
+fcr_bark_res <- bam(
+  formula =  fcr_ex ~
+    ti(duration_fcr_ex, speed_fcr_ex, k = 6, bs = "tp"),
+  data = gam_man_filt
+)
+
+summary(fcr_bark_res)
+
+```
+
+### VSA
+
+```{r repored-gam-vsa}
+#| lst-label: lst-vsa-reported
+#| lst-cap: Initial GAM in reported VSA analysis
+ 
+vsa_bark_res <- bam(
+  formula =  vsa_tri_ex ~
+    ti(duration_fcr_ex, speed_fcr_ex, k = 6, bs = "tp"),
+  data = gam_man_filt
+)
+
+summary(vsa_bark_res)
+
+```
+:::
+
+The next chunk generates the heat maps visualising the interaction terms
+from the models in @lst-fcr-reported and @lst-vsa-reported. It also
+combines both heat maps to create Figure 3 in the manuscript
+(@fig-figure-3). As stated in the manuscript, the figures plot model
+predictions that are statistically significantly different from the mean
+rating (alpha = 0.05). The colours on the heat maps represent VSA/FCR
+values, where blue corresponds to a lower estimated dependent variable
+and red corresponds to a higher estimated dependent variable.
+
+```{r figure-3}
+#| label: fig-figure-3
+#| fig-cap: Heat maps estimating VSA (A) and FCR (B) by mean articulation rate and duration (Figure 3 in manuscript)
+ 
+vsa_draw <- draw(vsa_bark_res)
+fcr_draw <- draw(fcr_bark_res)
+
+cowplot::plot_grid(
+  vsa_draw + labs(x = "Mean Duration", y = "Mean Speed", title = "VSA Predicted by Mean Duration x Mean Speed"),
+  fcr_draw + labs(x = "Mean Duration", y = "Mean Speed", title = "FCR Predicted by Mean Duration x Mean Speed"),
+  labels = c("A", "B"),
+  ncol = 1
+)
+
+ggsave(
+  here('Figures', 'Figure3.tiff'),
+  height = 6,
+  width = 5,
+  dpi = 300
+)
+```
+
+## Stage 2: fitting GAMs to estimating FCR/VSA residuals by age and gender for apparent-time participants {#sec-reported-analysis-and-results}
+
+This section contains the code for the second stage of the reported
+analysis, where we extracted the residuals from the models in
+@lst-fcr-reported and @lst-vsa-reported . We then fit the residuals for
+the **apparent-time** participants to a second set of GAMs in
+@lst-fcr-residuals and @lst-vsa-residuals. Implementing a two-stage
+procedure means the observed patterns by age and gender in this second
+set of models should reflect variation not explained by changing vowel
+durations and/or speech rates with age.
+
+@lst-fcr-residuals and @lst-vsa-residuals included the code for:
+
+- Extracting the FCR/VSA residuals from the first set of models
+
+- Filtering the residuals for the apparent-time speakers
+
+- Fitting a second GAM to the extracted FCR/VSA measures residuals ,
+  respectively
+
+- The model summaries.
+
+::: panel-tabset
+### FCR
+
+```{r fcr-residuals-reported}
+#| lst-label: lst-fcr-residuals
+#| lst-cap: Second GAM fit to FCR residuals
+ 
+# extract residuals
+gam_man_filt$res_fcr_bark <- residuals.gam(fcr_bark_res, type = "response")
+
+# Filter apparent-time partcipants
+gam_fcr_man_filt <- gam_man_filt %>%
+  filter(transcript_qb_corpus %in% c("Pilot", "qb1_trend"),
+         !Speaker_anon %in% panel_ex)
+
+# Fit second gam
+fit_fcr_bark <- bam(
+  formula =  res_fcr_bark ~ gender_f +
+    s(
+      Age_numeric,
+      k = 6,
+      by = gender_f,
+      bs = "tp"
+    ),
+  data = gam_fcr_man_filt
+)
+
+# print summary
+summary(fit_fcr_bark)
+```
+
+### VSA
+
+```{r vsa-residuals-reported}
+#| lst-label: lst-vsa-residuals
+#| lst-cap: Second GAM fit to VSA residuals
+
+# extract residuals
+gam_man_filt$res_vsa_bark <- residuals.gam(vsa_bark_res, type = "response")
+
+# Filter apparent-time partcipants
+gam_vsa_man_filt <- gam_man_filt %>%
+  filter(transcript_qb_corpus %in% c("Pilot", "qb1_trend"),
+         !Speaker_anon %in% panel_ex)
+
+# Fit second gam
+fit_vsa_bark <- bam(
+  formula =  res_vsa_bark ~ gender_f +
+    s(
+      Age_numeric,
+      k = 6,
+      by = gender_f,
+      bs = "tp"
+    ),
+  data = gam_vsa_man_filt
+)
+
+# Print summary
+summary(fit_vsa_bark)
+
+```
+:::
+
+Next, we extract the coefficients and estimates for men and women by age
+from each model. We then visualise the estimated residuals for FCR and
+VSA alongside the individual residuals that the models were fit to,
+creating Figure 4 in the manuscript (@fig-figure-4).
+
+```{r figure-4}
+#| label: fig-figure-4
+#| fig-cap: Estimated residuals for FCR (A) and VSA (B) (Figure 4 in manuscript)
+
+coefs_fcr <- coef(fit_fcr_bark)
+
+fcr <- smooth_estimates(fit_fcr_bark) %>%
+  add_confint() %>%
+  mutate(
+    param_offset = if_else(gender_f == "Female", 0, coefs_fcr["gender_fMale"]),
+    estimate_shifted = .estimate + param_offset,
+    lower_shifted    = .lower_ci + param_offset,
+    upper_shifted    = .upper_ci + param_offset
+  ) %>%
+  ggplot(aes(Age_numeric, estimate_shifted, colour = gender_f)) +
+  geom_line(aes(linetype = gender_f), linewidth = 1) +
+  geom_ribbon(
+    aes(ymin = lower_shifted, ymax = upper_shifted, fill = gender_f),
+    alpha = 0.2,
+    colour = NA
+  ) +
+  geom_point(
+    data = gam_fcr_man_filt,
+    aes(
+      x = Age_numeric,
+      y = res_fcr_bark,
+      colour = gender_f,
+      shape = gender_f
+    ),
+    size = 1.5,
+    alpha = 0.25
+  ) +
+  labs(
+    x = "Age Category",
+    y = "Estimated FCR Residuals",
+    linetype = "Gender",
+    colour = "Gender",
+    fill = "Gender",
+    shape = "Gender"
+  )
+
+coefs_vsa <- coef(fit_vsa_bark)
+
+vsa <- smooth_estimates(fit_vsa_bark) %>%
+  add_confint() %>%
+  mutate(
+    param_offset = if_else(gender_f == "Female", 0, coefs_vsa["gender_fMale"]),
+    estimate_shifted = .estimate + param_offset,
+    lower_shifted    = .lower_ci + param_offset,
+    upper_shifted    = .upper_ci + param_offset
+  ) %>%
+  ggplot(aes(Age_numeric, estimate_shifted, colour = gender_f)) +
+  geom_line(aes(linetype = gender_f), size = 1) +
+  geom_ribbon(
+    aes(ymin = lower_shifted, ymax = upper_shifted, fill = gender_f),
+    alpha = 0.2,
+    colour = NA
+  ) +
+  geom_point(
+    data = gam_vsa_man_filt,
+    aes(
+      x = Age_numeric,
+      y = res_vsa_bark,
+      colour = gender_f,
+      shape = gender_f
+    ),
+    size = 1.5,
+    alpha = 0.25
+  ) +
+  labs(
+    x = "Age Category",
+    y = "Estimated VSA Residuals",
+    linetype = "Gender",
+    colour = "Gender",
+    fill = "Gender",
+    shape = "Gender"
+  )
+
+legend <- cowplot::get_plot_component(fcr, 'guide-box-right')
+
+plots <-
+  cowplot::plot_grid(
+    fcr + theme_bw(base_size = 6) + theme(legend.position = "none"),
+    vsa + theme_bw(base_size = 6) + theme(legend.position = "none"),
+    labels = c("A", "B")
+  )
+
+vsa_fcr <- cowplot::plot_grid(plots, legend, rel_widths = c(0.8, 0.2))
+vsa_fcr
+
+ggsave(
+  here("Figures", 'Figure4.tiff'),
+  height = 2.15,
+  width = 5,
+  dpi = 300,
+  bg = "white"
+)
+```
+
+## Stage 3: Descriptive analysis of real-time change in FCR/VSA residuals {#sec-panel-analysis}
+
+We now move to the reported real-time analysis, which is a descriptive
+comparison of the change in the panellists' FCR and VSA residuals
+between Quakebox 1 (QB1) and QuakeBox 2 (QB2). QB1 and QB2 are separated
+by eight years. The code chunk below extracts the estimated residuals
+for the panel data specifically from the first set of models fit in
+@sec-initial-gams.
+
+```{r create-ids}
+panel <- gam_man_filt %>%
+  filter(!transcript_qb_corpus %in% c("Pilot", "qb1_trend"),
+         !Speaker_anon %in% panel_ex) %>%
+  mutate(
+    transcript_qb_corpus = factor(transcript_qb_corpus, levels = c("Quake Story", "QB2")),
+    transcript_qb_corpus = case_when(
+      transcript_qb_corpus == "Quake Story" ~ "QB1",
+      T ~ transcript_qb_corpus
+    )
+  )  
+
+```
+
+The subsequent two chunks then contain code for Figure 5 and Figure 6 in
+the manuscript. The figures compare each panel speakers' estimated QB1
+and QB2 FCR (@fig-figure-5) and VSA (@fig-figure-6) residuals.
+
+```{r figure-5}
+#| label: fig-figure-5
+#| fig-cap: Real time change in estimated residuals for FCR (Figure 5 in manuscript)
+
+# make palette for figure 5 and 6
+panel_palette <- c(
+  "#FB9A99",
+  # soft red
+  "#B2DF8A",
+  # light green
+  "#D95F02",
+  # orange
+  "#CAB2D6",
+  # lavender
+  "#E7298A",
+  # pink
+  "#B15928",
+  # rust (kept as the only brown)
+  "#66A61E",
+  # green
+  "#F05A28",
+  # coral
+  "#17BECF",
+  # cyan (replaces brown)
+  "#FDBF6F",
+  # light orange
+  "#F1C453",
+  # softened mustard (less brown)
+  "#1F78B4",
+  # blue
+  "#A06CD5",
+  # medium purple
+  "#1B9E77"  # teal
+)
+
+panel_fcr_gender_res <- panel %>%
+  ggplot(aes(y = res_fcr_bark, x = transcript_qb_corpus)) +
+  geom_path(aes(group = Speaker_anon, linetype = gender_f)) +
+  geom_label(aes(label = Speaker_anon, fill = Speaker_anon), size = 2) +
+  scale_fill_manual(values  = panel_palette) +
+  labs(x = "Corpus", y = "Estimated FCR Residuals") +
+  facet_wrap(~ gender_f) +
+  theme(legend.position = "none")
+panel_fcr_gender_res
+
+ggsave(
+  here('Figures', "Figure6.tiff"),
+  plot = panel_fcr_gender_res + theme_bw(base_size = 8) +
+    theme(legend.position = "none"),
+  height = 2.5,
+  width = 5.25,
+  dpi = 300
+)
+```
+
+```{r figure-6}
+#| label: fig-figure-6
+#| fig-cap: Real time change in estimated residuals for FCR (Figure 6 in manuscript)
+ 
+panel_vsa_gender_res <- panel %>%
+  ggplot(aes(y = res_vsa_bark, x = transcript_qb_corpus)) +
+  geom_path(aes(group = Speaker_anon, linetype = gender_f)) +
+  geom_label(aes(label = Speaker_anon, fill = Speaker_anon), size = 2) +
+  scale_shape_manual(values = c(21, 22)) +
+  labs(
+    x = "Corpus",
+    y = "Estimated VSA Residuals",
+    fill = "Gender",
+    linetype = "Gender"
+  ) +
+  scale_fill_manual(values  = panel_palette) +
+  facet_wrap( ~ gender_f) +
+  theme(legend.position = "none")
+panel_vsa_gender_res
+
+ggsave(
+  here('Figures', "Figure5.tiff"),
+  plot = panel_vsa_gender_res + theme_bw(base_size = 8) +
+    theme(legend.position = "none"),
+  height = 2.5,
+  width = 5.25,
+  dpi = 300
+)
+```
+
+# Discussion: Tracking change for individual vowels in the normalised vowel space {#sec-change-for-individual-vowels}
+
+In the manuscript, we discuss possible explanations for the age-graded
+patterns observed in @sec-reported-analysis-and-results. One possibility
+is that the curvilinear patterns by age observed in the apparent time
+data reflect NZE sound changes between older and middle-aged speakers,
+followed by sound change reversals from middle-aged to younger speakers.
+
+This section contains the code for GAMMs fit to the
+[fleece]{.smallcaps}, [dress]{.smallcaps}, [start]{.smallcaps} and
+[thought]{.smallcaps} F1/F2 measures from the same speakers in the
+apparent-time VSA and FCR analysis. We note that GAMMs were only fit to
+data from speakers who also met minimum token requirements for Lobanov
+normalisation (at least 5 tokens per all 10 monophthongs).
+
+First, we re-filter the filtered data set to ensure included speakers
+have sufficient tokens for normalisation, which reduces our speaker
+sample slightly to 228.
+
+```{r gamms-data}
+low_n_filter_all <- function(in_data) {
+  low_speakers <- in_data %>%
+    mutate(Vowel = droplevels(Vowel)) %>%
+    # .drop is required to get situations in which a speaker has NO tokens for
+    # a given vowel. It ensures a group for all levels of the vowel factor
+    # (including those not present in the data for a given speaker)
+    group_by(Speaker_anon, Vowel, .drop = FALSE) %>%
+    count() %>%
+    ungroup() %>%
+    filter(n < 5) %>%
+    pull(Speaker_anon)
+  
+  out_data <- in_data %>%
+    ungroup() %>%
+    filter(!Speaker_anon %in% low_speakers)
+}
+
+vowel_change_df <- filtered_data$data_man_filt[[2]] %>%
+  low_n_filter_all()
+
+vowel_change_df <- vowel_change_df %>%
+  relocate(Speaker_anon, Vowel, F1_50, F2_50) %>%
+  lobanov_2()
+
+# tidy data and filter relevant vowels
+QB_models_data <- vowel_change_df %>%
+  filter(
+    Vowel %in% c("FLEECE", "THOUGHT", "START", "DRESS"),
+    !Speaker_anon %in% panel_ex,
+    transcript_qb_corpus %in% c("Pilot", "qb1_trend"),
+  ) %>%
+  mutate(
+    Age_numeric = as.numeric(factor(
+      Age_category,
+      ordered = TRUE,
+      levels = c("18-35", "36-45", "46-55", "56-65", "66-75", "76-85+")
+    )),
+    gender_f = as.factor(Gender),
+    Vowel = as.factor(Vowel),
+    Speaker_anon = as.factor(Speaker_anon),
+    word_id = as.factor(word_id)
+  ) %>%
+  select(
+    Speaker_anon,
+    Vowel,
+    gender_f,
+    Age_numeric,
+    F1_lob2,
+    F2_lob2,
+    VowelDur,
+    intensity,
+    Age_category,
+    articulation_rate,
+    word_id
+  ) %>%
+  filter(!is.na(articulation_rate), !is.na(VowelDur))
+
+n_distinct(QB_models_data$Speaker_anon)
+```
+
+Next we nest the data by vowel and formant, and fit the same GAMM
+formula to each subset of data.
+
+```{r fit-gamms-change}
+QB_models <- QB_models_data %>%
+  pivot_longer(
+    cols = c(F1_lob2, F2_lob2),
+    names_to = "formant_type",
+    values_to = "formant_value"
+  ) %>%
+  group_by(Vowel, formant_type) %>%
+  nest()
+
+QB_models <- QB_models  %>%
+  mutate(
+    model = map(
+      data,
+      ~ bam(
+        # main effects
+        formant_value ~ gender_f +
+          s(Age_numeric, k = 6, by = gender_f) +
+          # control vars
+          te(articulation_rate, VowelDur, k = 6) +
+          s(intensity, k = 6) +
+          # random effects
+          s(Speaker_anon, bs = 're') +
+          s(word_id, bs = 're'),
+        discrete = TRUE,
+        # This value is too high for most situations.
+        nthreads = 16,
+        family = mgcv::scat(link = 'identity'),
+        data = .x
+      )
+    ),
+    # Extract p-values. Comment out these lines if you are still experimenting
+    # with getting the models to fit. Generating summaries can take as long as
+    # fitting a GAM.
+    model_smooth_pvs = map(model, ~ summary(.x)$s.pv),
+    genderF_smooth_pv = map_dbl(model_smooth_pvs, ~ .x[[1]]),
+    genderM_smooth_pv = map_dbl(model_smooth_pvs, ~ .x[[2]])
+  )
+```
+
+We can now extract the model predictions for each vowel and formant, by
+age group and gender and summarise in @tbl-model-sum whether or not the
+age smooth is significant for either F1 or F2. Alpha is treated as 0.025
+treating (with Bonferroni correction).
+
+```{r gamm-preds}
+#| label: tbl-model-sum
+#| tbl-cap: Summary of age smooth for each vowel and formant (with Bonferroni correction)
+ 
+to_predict <- list(
+  # All age categories.
+  "Age_numeric" = seq(from = 1, to = 6, by = 1),
+  # Both gender categories
+  "gender_f" = c("Male", "Female")
+) 
+
+models_preds <- QB_models %>%
+  mutate(
+    prediction = map(
+      model,
+      ~ get_predictions(model = .x, cond = to_predict, print.summary = FALSE)
+    )
+  ) %>%
+  select(
+    Vowel, formant_type, prediction, genderF_smooth_pv, genderM_smooth_pv
+  ) %>%
+  unnest(prediction) %>%
+  # This step ensures arrows go from oldest to youngest speakers in vowel plots
+  arrange(
+    desc(Age_numeric)
+  )
+
+models_preds <- models_preds %>%
+  mutate(p_value = if_else(gender_f == "Female", genderF_smooth_pv, genderM_smooth_pv)) %>%
+  # Remove unneeded variables
+  select(-intensity,
+         -articulation_rate,
+         -VowelDur,
+         -genderF_smooth_pv,
+         -genderM_smooth_pv) %>%
+  # Pivot
+  pivot_wider(names_from = formant_type,
+              values_from = c(fit, p_value, CI)) %>%
+  rename(F1_lob2 = fit_F1_lob2, F2_lob2 = fit_F2_lob2) %>%
+  mutate(
+    # A variable for statistical significance of smooths - either F1 or F2 is significant with bonferonni correction.
+    is_sig = p_value_F1_lob2 < 0.025 | p_value_F2_lob2 < 0.025,
+    F1_sig = p_value_F1_lob2 < 0.025,
+    F2_sig = p_value_F2_lob2 < 0.025
+  )
+
+models_preds %>%
+  group_by(Vowel, gender_f) %>%
+  summarise(
+    F1 = first(F1_sig),
+    F2 = first(F2_sig),
+    is_sig = first(is_sig)
+  ) %>%
+  kable() %>%
+  kable_styling(full_width = TRUE)
+```
+
+The chunk below then visualises the predicted directions of change in
+the normalised vowel space for each of the vowels. As discussed in the
+manusript, the pattern of change tends to be:
+
+- Stable ([fleece]{.smallcaps} for men)
+
+- Monotonic/linear ([thought]{.smallcaps} for women, [dress]{.smallcaps}
+  and [start]{.smallcaps} across genders)
+
+There is some evidence for a non-linear age-based pattern for
+[fleece]{.smallcaps} F1 for women (F2 is stable). The age distributions
+do not, however, map onto the curvilinear pattern observed for
+Bark-transformed VSA/FCR measures. That is, we do not see evidence for
+middle-aged men or women consistently favouring more peripheral
+realisations relative to the oldest or youngest age groups in the
+normalised vowel space. Younger speakers have the most peripheral
+realisations of [start]{.smallcaps}, [thought]{.smallcaps} and
+[dress]{.smallcaps}, while older speakers have the most peripheral
+realisations of [fleece]{.smallcaps}.
+
+```{r visualise-vowel-space}
+#| label: fig-figure-7
+#| fig-cap: Apparent-time change in normalised vowel space (Figure 7 in manuscript)
+ 
+sig_men <- models_preds %>%
+  filter(Vowel %in% c("THOUGHT", "FLEECE", "START"),
+         Age_numeric == "6",
+         gender_f == "Male")
+
+sig_women <- models_preds %>%
+  filter(
+    Vowel %in% c("START", "THOUGHT", "DRESS", "FLEECE"),
+    Age_numeric == "6",
+    gender_f == "Female"
+  )
+
+space <- models_preds %>%
+  ggplot(aes(
+    x = F2_lob2,
+    y = F1_lob2,
+    group = interaction(Vowel, gender_f)
+  )) +
+  geom_path(
+    aes(colour = Vowel),
+    linewidth = 0.5,
+    arrow = arrow(
+      type = "open",
+      angle = 30,
+      length = unit(0.1, "cm")
+    )
+  ) +
+  geom_text(
+    data = sig_men,
+    aes(x = F2_lob2, y = F1_lob2, label = "*"),
+    inherit.aes = FALSE,
+    size = 2.5
+  ) +
+  geom_text(
+    data = sig_women,
+    aes(x = F2_lob2, y = F1_lob2, label = "*"),
+    inherit.aes = FALSE,
+    size = 2.5
+  ) +
+  facet_wrap( ~ gender_f) +
+  scale_y_reverse() +
+  scale_x_reverse() +
+  coord_fixed() +
+  labs(x = "Normalised F2", y = "Normalised F1") +
+  theme(legend.position = "top")
+
+space
+
+ggsave(
+  plot = space + theme_classic(base_size = 6),
+  here(
+    'Figures',
+    'Figure7.tiff'
+  ),
+  dpi = 300,
+  height = 2,
+  width = 5,
+  bg = "white"
+)
+```
+
+# Comparing across filters to validate apparent-time results {#sec-comparing-across-filters}
+
+At a couple of points in @sec-pre-analysis we made a couple of key
+filtering decisions. In particular, we opted to use slightly looser
+thresholds for identifying formant outliers than previous analyses of
+Quakebox data in @sec-removal-of-outliers. In @sec-bark-transformation
+we also opted to manually remove a number of outlier
+[thought]{.smallcaps} tokens that our filtering thresholds did not
+appear to catch. Here we check if these decisions meaningfully change
+the reported results, noting that in all analyses in this section the
+vowel space measures are based on variable
+[fleece]{.smallcaps}/[dress]{.smallcaps}.
+
+Spoiler: fortunately not! Across the re-run analyses, the key results
+remain stable. Specificially:
+
+- The initial GAMs fit to FCR/VSA measures have a significant
+  interaction term between mean speed and mean duration. The patterning
+  of the effect is also consistent, with greater centralisation for fast
+  speeds/short duration and slow speeds/longer duration (as in
+  @fig-figure-3 )
+
+- In the second set of GAMs, parametric gender term is significant for
+  VSA and FCR residuals, with men tending to have smaller vowel spaces
+  and greater centralisation than women.
+
+- In the second set of GAMs, the age smooth by gender is significant for
+  men and women for FCR residuals, but only significiant for women for
+  VSA residuals.
+
+  - Women also peak earlier (and slightly more) than men in both
+    measures, around the third age group, while men peak at the fourth.
+
+The core results, then, that women have larger vowel spaces and less
+centralisation than men, with different timings in peak vowel space
+size, are broadly consistent across filtering permutations.
+
+## Comparison of results based on more stringent filtering thresholds {#sec-compare-filtering-stringent}
+
+This section implements the same analyses as
+@sec-reported-analysis-and-results and @sec-initial-gams but applied to
+the data filtered with more stringent thresholds for identifying F1/F2
+outliers (2.5 SDs and 5% tails at either end of the distribution).[^2]
+
+[^2]: [thought]{.smallcaps} remains manually excluded based on the same
+    thresholds
+
+```{r sep-df}
+threshold_stringent <- "2.5SD_5"
+
+gam_auto_filt <- vowel_space_measures  %>%
+  filter(name == threshold_stringent,
+         filtering == "data_man_filt",
+         !Speaker_anon %in% panel_ex) %>%
+  left_join(attributes, by = c("Speaker_anon", "transcript_qb_corpus"))
+
+```
+
+### FCR
+
+::: panel-tabset
+#### Fit initial GAM
+
+```{r fcr-heatmap-stringent}
+#| label: fig-fcr-stringent
+#| fig-cap: Heat map estimating FCR based on mean speed and duration (more stringent filtering)
+
+fcr_bark_res <- bam(
+  formula =  fcr_ex ~
+    ti(duration_fcr_ex, speed_fcr_ex, k = 6, bs = "tp"),
+  data = gam_auto_filt
+)
+summary(fcr_bark_res)
+
+draw(fcr_bark_res)
+```
+
+#### Extract residuals and fit second GAM
+
+```{r fcr-gam-stringent}
+gam_auto_filt$res_fcr_bark <- residuals.gam(fcr_bark_res, type = "response")
+
+gam_fcr_auto_filt <- gam_auto_filt %>%
+  filter(transcript_qb_corpus %in% c("Pilot", "qb1_trend"),
+         !Speaker_anon %in% panel_ex)
+
+fit_fcr_bark <- bam(
+  formula =  res_fcr_bark ~ gender_f +
+    s(
+      Age_numeric,
+      k = 6,
+      by = gender_f,
+      bs = "tp"
+    ),
+  data = gam_fcr_auto_filt
+)
+summary(fit_fcr_bark)
+```
+
+#### Visualise estimated residuals
+
+```{r fcr-smooth-stringent}
+#| label: fig-fcr-stringent-smooth
+#| fig-cap: Estimated FCR residuals by age and gender(more stringent filtering)
+ 
+coefs_fcr <- coef(fit_fcr_bark)
+
+fcr <- smooth_estimates(fit_fcr_bark) %>%
+  add_confint() %>%
+  mutate(
+    param_offset = if_else(gender_f == "Female", 0, coefs_fcr["gender_fMale"]),
+    estimate_shifted = .estimate + param_offset,
+    lower_shifted    = .lower_ci + param_offset,
+    upper_shifted    = .upper_ci + param_offset
+  ) %>%
+  ggplot(aes(Age_numeric, estimate_shifted, colour = gender_f)) +
+  geom_line(aes(linetype = gender_f), size = 1) +
+  geom_ribbon(
+    aes(ymin = lower_shifted, ymax = upper_shifted, fill = gender_f),
+    alpha = 0.2,
+    colour = NA
+  ) +
+  geom_point(
+    data = gam_fcr_auto_filt,
+    aes(
+      x = Age_numeric,
+      y = res_fcr_bark,
+      colour = gender_f,
+      shape = gender_f
+    ),
+    alpha = 0.25
+  ) +
+  labs(
+    x = "Age Category",
+    y = "Estimated FCR Residuals",
+    linetype = "Gender",
+    colour = "Gender",
+    fill = "Gender",
+    shape = "Gender"
+  )
+fcr
+```
+:::
+
+### VSA
+
+::: panel-tabset
+#### Fit initial GAM
+
+```{r vsa-heatmap-stringent}
+#| label: fig-vsa-stringent
+#| fig-cap: Heat map estimating VSA based on mean speed and duration (more stringent filtering)
+ 
+vsa_bark_res <- bam(
+  formula =  vsa_tri_ex ~
+    ti(duration_fcr_ex, speed_fcr_ex, k = 6, bs = "tp"),
+  data = gam_auto_filt
+)
+summary(vsa_bark_res)
+
+draw(vsa_bark_res)
+```
+
+#### Extract residuals and fit second GAM
+
+```{r gam-vsa-stringent}
+gam_auto_filt$res_vsa_bark <- residuals.gam(vsa_bark_res, type = "response")
+
+gam_vsa_auto_filt <- gam_auto_filt %>%
+  filter(transcript_qb_corpus %in% c("Pilot", "qb1_trend"),
+         !Speaker_anon %in% panel_ex)
+
+fit_vsa_bark <- bam(
+  formula =  res_vsa_bark ~ gender_f +
+    s(
+      Age_numeric,
+      k = 6,
+      by = gender_f,
+      bs = "tp"
+    ),
+  data = gam_vsa_auto_filt
+)
+summary(fit_vsa_bark)
+```
+
+#### Visualise estimated residuals
+
+```{r vsa-smooth-stringent}
+#| label: fig-vsa-stringent-smooth
+#| fig-cap: Estimated VSA residuals by age and gender(more stringent filtering)
+
+coefs_vsa <- coef(fit_vsa_bark)
+
+vsa <- smooth_estimates(fit_vsa_bark) %>%
+  add_confint() %>%
+  mutate(
+    param_offset = if_else(gender_f == "Female", 0, coefs_vsa["gender_fMale"]),
+    estimate_shifted = .estimate + param_offset,
+    lower_shifted    = .lower_ci + param_offset,
+    upper_shifted    = .upper_ci + param_offset
+  ) %>%
+  ggplot(aes(Age_numeric, estimate_shifted, colour = gender_f)) +
+  geom_line(aes(linetype = gender_f), size = 1) +
+  geom_ribbon(
+    aes(ymin = lower_shifted, ymax = upper_shifted, fill = gender_f),
+    alpha = 0.2,
+    colour = NA
+  ) +
+  geom_point(
+    data = gam_vsa_auto_filt,
+    aes(
+      x = Age_numeric,
+      y = res_vsa_bark,
+      colour = gender_f,
+      shape = gender_f
+    ),
+    alpha = 0.25
+  ) +
+  labs(
+    x = "Age Category",
+    y = "Estimated vsa Residuals",
+    linetype = "Gender",
+    colour = "Gender",
+    fill = "Gender",
+    shape = "Gender"
+  )
+vsa
+```
+:::
+
+## Comparison of results without manual removal of [thought]{.smallcaps} {#sec-compare-thought-removal}
+
+This section implements the same analyses as
+@sec-reported-analysis-and-results and @sec-initial-gams but applied to
+the data filtered as reported (3.5 SDs and 2.5% tails at either end of
+the distribution), but without manually removing additional
+[thought]{.smallcaps} outliers in @sec-bark-transformation.
+
+```{r sep-df-2}
+
+gam_auto_filt <- vowel_space_measures  %>%
+  filter(name == threshold,
+         filtering == "data",
+         !Speaker_anon %in% panel_ex) %>%
+  left_join(attributes, by = c("Speaker_anon", "transcript_qb_corpus"))
+
+```
+
+### FCR
+
+::: panel-tabset
+#### Fit initial GAM
+
+```{r heatmap-fcr-thought}
+#| label: fig-fcr-thought
+#| fig-cap: Heat map estimating FCR based on mean speed and duration (THOUGHT outliers kept)
+#| 
+fcr_bark_res <- bam(
+  formula =  fcr_ex ~
+    ti(duration_fcr_ex, speed_fcr_ex, k = 6, bs = "tp"),
+  data = gam_auto_filt
+)
+summary(fcr_bark_res)
+
+draw(fcr_bark_res)
+```
+
+#### Extract residuals and fit second GAM
+
+```{r gam-fcr-thought}
+gam_auto_filt$res_fcr_bark <- residuals.gam(fcr_bark_res, type = "response")
+
+gam_fcr_auto_filt <- gam_auto_filt %>%
+  filter(transcript_qb_corpus %in% c("Pilot", "qb1_trend"),
+         !Speaker_anon %in% panel_ex)
+
+fit_fcr_bark <- bam(
+  formula =  res_fcr_bark ~ gender_f +
+    s(
+      Age_numeric,
+      k = 6,
+      by = gender_f,
+      bs = "tp"
+    ),
+  data = gam_fcr_auto_filt
+)
+summary(fit_fcr_bark)
+```
+
+#### Visualise estimated residuals
+
+```{r fcr-thought-smooth}
+#| label: fig-fcr-thought-smooth
+#| fig-cap: Estimated FCR residuals by age and gender(THOUGHT outliers kept)
+ 
+coefs_fcr <- coef(fit_fcr_bark)
+
+fcr <- smooth_estimates(fit_fcr_bark) %>%
+  add_confint() %>%
+  mutate(
+    param_offset = if_else(gender_f == "Female", 0, coefs_fcr["gender_fMale"]),
+    estimate_shifted = .estimate + param_offset,
+    lower_shifted    = .lower_ci + param_offset,
+    upper_shifted    = .upper_ci + param_offset
+  ) %>%
+  ggplot(aes(Age_numeric, estimate_shifted, colour = gender_f)) +
+  geom_line(aes(linetype = gender_f), size = 1) +
+  geom_ribbon(
+    aes(ymin = lower_shifted, ymax = upper_shifted, fill = gender_f),
+    alpha = 0.2,
+    colour = NA
+  ) +
+  geom_point(
+    data = gam_fcr_auto_filt,
+    aes(
+      x = Age_numeric,
+      y = res_fcr_bark,
+      colour = gender_f,
+      shape = gender_f
+    ),
+    alpha = 0.25
+  ) +
+  labs(
+    x = "Age Category",
+    y = "Estimated FCR Residuals",
+    linetype = "Gender",
+    colour = "Gender",
+    fill = "Gender",
+    shape = "Gender")
+fcr
+```
+:::
+
+### VSA
+
+::: panel-tabset
+#### Fit initial GAM
+
+```{r heatmap-vsa-thought}
+#| label: fig-vsa-thought
+#| fig-cap: Heat map estimating VSA based on mean speed and duration (THOUGHT outliers kept)
+#| 
+vsa_bark_res <- bam(
+  formula =  vsa_tri_ex ~
+    ti(duration_fcr_ex, speed_fcr_ex, k = 6, bs = "tp"),
+  data = gam_auto_filt
+)
+summary(vsa_bark_res)
+
+draw(vsa_bark_res)
+```
+
+#### Extract residuals and fit second GAM
+
+```{r gam-vsa-thought}
+gam_auto_filt$res_vsa_bark <- residuals.gam(vsa_bark_res, type = "response")
+
+gam_vsa_auto_filt <- gam_auto_filt %>%
+  filter(transcript_qb_corpus %in% c("Pilot", "qb1_trend"),
+         !Speaker_anon %in% panel_ex)
+
+fit_vsa_bark <- bam(
+  formula =  res_vsa_bark ~ gender_f +
+    s(
+      Age_numeric,
+      k = 6,
+      by = gender_f,
+      bs = "tp"
+    ),
+  data = gam_vsa_auto_filt
+)
+summary(fit_vsa_bark)
+```
+
+#### Visualise estimated residuals
+
+```{r vsa-smooth-thought}
+#| label: fig-vsa-thought-smooth
+#| fig-cap: Estimated VSA residuals by age and gender(THOUGHT outliers kept)
+ 
+coefs_vsa <- coef(fit_vsa_bark)
+
+vsa <- smooth_estimates(fit_vsa_bark) %>%
+  add_confint() %>%
+  mutate(
+    param_offset = if_else(gender_f == "Female", 0, coefs_vsa["gender_fMale"]),
+    estimate_shifted = .estimate + param_offset,
+    lower_shifted    = .lower_ci + param_offset,
+    upper_shifted    = .upper_ci + param_offset
+  ) %>%
+  ggplot(aes(Age_numeric, estimate_shifted, colour = gender_f)) +
+  geom_line(aes(linetype = gender_f), size = 1) +
+  geom_ribbon(
+    aes(ymin = lower_shifted, ymax = upper_shifted, fill = gender_f),
+    alpha = 0.2,
+    colour = NA
+  ) +
+  geom_point(
+    data = gam_vsa_auto_filt,
+    aes(
+      x = Age_numeric,
+      y = res_vsa_bark,
+      colour = gender_f,
+      shape = gender_f
+    ),
+    alpha = 0.25
+  ) +
+  labs(
+    x = "Age Category",
+    y = "Estimated vsa Residuals",
+    linetype = "Gender",
+    colour = "Gender",
+    fill = "Gender",
+    shape = "Gender"
+  )
+vsa
+```
+:::
+
+# Packages Used
+
+```{r cite-r-packages}
+cite_packages(
+  output = "paragraph",
+  out.dir = "."
+)
+```

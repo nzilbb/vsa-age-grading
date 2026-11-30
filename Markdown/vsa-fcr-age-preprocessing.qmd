@@ -1,0 +1,323 @@
+---
+title: "Data Preprocessing"
+date: today
+lightbox: auto
+format: 
+  html:
+    embed-resources: true
+    self-contained: true
+    theme: flatly
+    toc: true
+    toc-expand: true
+    toc-location: right
+    toc-depth: 2
+    smooth-scroll: true
+    code-summary: "Click here to view code."
+    title-block-banner: '#95A044'
+    anchor-sections: true
+    number-sections: true
+    cap-location: margin
+    fig-responsive: true
+    lang: 'en-US'
+    execute:
+    eval: false
+    warning: false
+    code-fold: true
+editor: 
+  markdown: 
+    wrap: 72
+---
+
+```{css, echo=FALSE}
+.title {
+  color: white;
+}
+
+p {
+  text-align: justify
+}
+
+```
+
+# Overview
+
+This file implements some preprocessing of the data used in the main
+supplementary materials for the manuscript "Evidence for Vowel Space
+Area as an age-graded variable in New Zealand English: Supplementary
+Materials".
+
+This script:
+
+-  Loads, combines and renames the columns of the vowel tokens from
+  QuakeBox 1 and the Pilot data used in the reported analysis
+
+- Removes stop words
+
+- Creates an anonymous code for each speaker
+
+- Creates an anonymous code for each unique word in the data frame
+
+- Writes the anonymised data frame to the 'Data' folder in the project
+
+# Preprocessing 
+
+We first load the relevant packages and data frames
+
+```{r load-libraries}
+library(here)
+library(tidyverse)
+```
+
+```{r read-dfs}
+# Data from pilot study
+vowels_pilot_qbpanel <- read_rds(here('Data', 'pilot_data.rds'))
+
+# Data from QuakeBox 1
+vowels_qb <- read_rds(here('Data', 'qb1_data.rds'))
+```
+
+Next, we select relevant vowels and columns, combine the two data
+frames, and tidy some column names.
+
+```{r tidy-filter}
+# specify monophthongs
+monophthongs <- c(
+  "KIT",
+  "TRAP",
+  "GOOSE",
+  "START",
+  "DRESS",
+  "FLEECE",
+  "NURSE",
+  "THOUGHT",
+  "STRUT",
+  "LOT",
+  "FOOT"
+)
+
+# specify column names
+columns <- c(
+  "Transcript",
+  "Participant",
+  "Corpus",
+  "transcript_qb_corpus",
+  "MatchId",
+  "URL",
+  "vowel",
+  "word",
+  "text",
+  "segment",
+  "start",
+  "end",
+  "syllable",
+  "stress",
+  "previous_segment",
+  "following_segment",
+  "time_0_5",
+  "f1_time_0_5",
+  "f2_time_0_5",
+  "intensity_time_0_5",
+  "mfa_vowel",
+  "stress",
+  "participant_gender",
+  "participant_ethnicity",
+  "participant_age_category",
+  "age",
+  "utterance.articulation.rate"
+)
+
+# select columns for pilot data
+vowels_pilot_qbpanel <- vowels_pilot_qbpanel %>%
+  select(all_of(columns))
+
+# select columns for QB1
+vowels <- vowels_qb %>%
+  select(all_of(columns)) %>%
+  # join with pilot
+  rbind(vowels_pilot_qbpanel) %>%
+  # tidy columns and select relevant vowels
+  mutate(
+    VowelEnd = as.numeric(end),
+    VowelStart = as.numeric(start),
+    VowelDur = VowelEnd - VowelStart,
+    Word_clean = str_remove_all(word, "[^A-Za-z]"),
+    Age_category = case_when(
+      participant_age_category %in% c("76-85", "85+") ~ "76-85+",
+      participant_age_category %in% c("18-25", "26-35") ~ "18-35",
+      T ~ participant_age_category
+    )
+  ) %>%
+  rename(
+    F1_50 = f1_time_0_5,
+    F2_50 = f2_time_0_5,
+    intensity = intensity_time_0_5,
+    time = time_0_5,
+    Speaker = Participant,
+    Vowel = vowel,
+    articulation_rate = utterance.articulation.rate,
+    Gender = participant_gender,
+    Age = age,
+    Age_category_QB = participant_age_category
+  ) %>%
+  select(-end, -start, -mfa_vowel) %>%
+  filter(Vowel %in% monophthongs, articulation_rate > 0)
+```
+
+# Anonymisation and stop word removal
+
+The next chunk creates a random person-level ID that includes the
+original corpus (QB1/Pilot/Panel), speaker gender (M/F) and a unique
+number.
+
+```{r anonymise-speakers}
+set.seed(2)
+
+# Step 1: create a unique person-level ID table
+id_lookup <- vowels %>%
+  distinct(Speaker) %>%
+  mutate(id_anon = sample(seq_len(n())))   # one unique random ID per person
+
+# Step 2: join back to original data
+vowels <- vowels %>%
+  left_join(id_lookup, by = "Speaker") %>%
+  mutate(
+    gender_l = if_else(Gender == "Male", "M", "F"),
+    Speaker_anon = case_when(
+      Corpus == "quakeboxpanel" ~ paste("QBP", gender_l, id_anon, sep = "_"),
+      T ~ paste("QBT", gender_l, id_anon, sep = "_")
+    )
+  ) |>
+  select(-Speaker, -gender_l, -id_anon, -Transcript, -MatchId, -URL, -Age) |>
+  relocate(Speaker_anon)
+
+```
+
+Next we remove a number of highly frequent stop words in New Zealand
+English.
+
+```{r remove-stopwords}
+stopwords <- c(
+  'a',
+  'ah',
+  'ahh',
+  'am',
+  'an',
+  'and',
+  'are',
+  "aren't",
+  'as',
+  'at',
+  'aw',
+  'because',
+  'but',
+  'could',
+  'do',
+  "don't",
+  'eh',
+  'for',
+  'from',
+  'gonna',
+  'had',
+  'has',
+  'have',
+  'he',
+  "he's",
+  'her',
+  'high',
+  'him',
+  'huh',
+  'i',
+  "i'll",
+  "i'm",
+  "i've",
+  "i'd",
+  'in',
+  'into',
+  'is',
+  'it',
+  "it's",
+  'its',
+  'just',
+  'mean',
+  'my',
+  'nah',
+  'not',
+  'of',
+  'oh',
+  'on',
+  'or',
+  'our',
+  'says',
+  'she',
+  "she's",
+  'should',
+  'so',
+  'than',
+  'that',
+  "that's",
+  'the',
+  'them',
+  'there',
+  "there's",
+  'they',
+  'this',
+  'to',
+  'uh',
+  'uhh',
+  'um',
+  'up',
+  'was',
+  "wasn't",
+  'we',
+  'were',
+  'what',
+  'when',
+  'which',
+  'who',
+  'with',
+  'would',
+  'yeah',
+  'you',
+  "you've"
+)
+
+word_filter <- function(in_data) {
+  in_data %>%
+    rename(Word = text) %>%
+    filter(
+      #filter out tokens with hesitations!grepl("~", Word),
+      #filter out tokens which do not have the word transcribed!is.na(Word),
+      Word != "",
+      Word != " ",
+      # filter stop words
+      !(Word_clean %in% stopwords | Word %in% stopwords)
+    )
+}
+
+vowels <- word_filter(vowels)
+```
+
+Finally, we create an anonymised ID for individual word, remove
+identifying columns and save the data frame used in the reported
+analysis.
+
+```{r anonymise-words}
+# create word ID
+id_words <- vowels %>%
+  distinct(Word_clean) %>%
+  mutate(word_id = sample(seq_len(n())))
+
+# remove identifying information
+vowels <- vowels |>
+  left_join(id_words, by = "Word_clean") |>
+  select(-Word, -Word_clean, -word, -syllable, -participant_ethnicity) |>
+  relocate(Speaker_anon,
+           Corpus,
+           transcript_qb_corpus,
+           Age_category_QB,
+           Age_category,
+           Gender)
+
+# write RDS file
+write_rds(vowels, here('Data', 'VSA_df_anon.rds'))
+```
